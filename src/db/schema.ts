@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
@@ -214,6 +215,45 @@ export const documentVersion = pgTable(
   ],
 );
 
+/** A quote remains readable when its original Yjs selection no longer exists. */
+export const commentThread = pgTable(
+  "comment_thread",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => document.id, { onDelete: "cascade" }),
+    quote: text("quote").notNull(),
+    start: text("start_position"),
+    end: text("end_position"),
+    resolved: boolean("resolved").notNull().default(false),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("comment_thread_document_idx").on(table.documentId, table.createdAt),
+    check("comment_thread_anchor_pair", sql`(${table.start} IS NULL) = (${table.end} IS NULL)`),
+  ],
+);
+
+export const commentMessage = pgTable(
+  "comment_message",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => commentThread.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [index("comment_message_thread_idx").on(table.threadId, table.createdAt)],
+);
+
 /* ------------------------------------------------------------------ */
 /* Relations                                                           */
 /* ------------------------------------------------------------------ */
@@ -241,10 +281,20 @@ export const documentRelations = relations(document, ({ one, many }) => ({
   workspace: one(workspace, { fields: [document.workspaceId], references: [workspace.id] }),
   folder: one(folder, { fields: [document.folderId], references: [folder.id] }),
   versions: many(documentVersion),
+  threads: many(commentThread),
 }));
 
 export const documentVersionRelations = relations(documentVersion, ({ one }) => ({
   document: one(document, { fields: [documentVersion.documentId], references: [document.id] }),
+}));
+
+export const commentThreadRelations = relations(commentThread, ({ one, many }) => ({
+  document: one(document, { fields: [commentThread.documentId], references: [document.id] }),
+  messages: many(commentMessage),
+}));
+
+export const commentMessageRelations = relations(commentMessage, ({ one }) => ({
+  thread: one(commentThread, { fields: [commentMessage.threadId], references: [commentThread.id] }),
 }));
 
 /* ------------------------------------------------------------------ */
