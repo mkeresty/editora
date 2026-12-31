@@ -16,9 +16,12 @@ import { getWorkspaceContext } from "@/lib/workspaces/context";
 export default async function GithubPage({
   searchParams,
 }: PageProps<"/app/github">) {
-  if (!githubConfigured()) notFound();
   const { userId, workspaces } = await getWorkspaceContext();
   const { workspaceId, error } = await searchParams;
+  if (
+    !githubConfigured(typeof workspaceId === "string" ? workspaceId : undefined)
+  )
+    notFound();
   const workspace = workspaces.find(
     (item) => item.id === workspaceId && item.role === "owner",
   );

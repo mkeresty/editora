@@ -60,7 +60,7 @@ export async function getWorkspaceShell(documentId?: string) {
     workspaces,
     activeWorkspace,
     ...tree,
-    githubEnabled: activeWorkspace.role === "owner" && githubConfigured(),
+    githubEnabled: activeWorkspace.role === "owner" && githubConfigured(activeWorkspace.id),
   };
 }
 

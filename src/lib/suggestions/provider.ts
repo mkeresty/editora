@@ -47,6 +47,7 @@ function configuration() {
         process.env.NEON_AUTH_COOKIE_SECRET,
         process.env.COLLAB_API_SECRET,
         process.env.GITHUB_APP_CLIENT_SECRET,
+        process.env.GITHUB_PUBLISH_CLIENT_SECRET,
         database && decodeURIComponent(new URL(database).password),
       ].includes(token)
     )

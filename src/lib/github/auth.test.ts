@@ -425,3 +425,16 @@ describe("separate publisher authorization", () => {
     expect(mocks.store.get(tokenCookie)?.value).toBe("");
   });
 });
+
+it("limits a pilot to the configured workspaces, including direct OAuth requests", async () => {
+  vi.stubEnv("GITHUB_WORKSPACE_IDS", "sandbox");
+  try {
+    expect(githubConfigured("other")).toBe(false);
+    const { githubOwner } = await import("./auth");
+    expect(await githubOwner("other")).toEqual({ status: 403 });
+    vi.stubEnv("GITHUB_WORKSPACE_IDS", "");
+    expect(githubConfigured("sandbox")).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

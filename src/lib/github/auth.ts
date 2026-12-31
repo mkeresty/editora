@@ -54,13 +54,20 @@ export function githubConfig(publishing = false) {
 
 type Config = NonNullable<ReturnType<typeof githubConfig>>;
 
-export function githubConfigured(): boolean {
+export function githubConfigured(workspaceId?: string): boolean {
+  const scope = process.env.GITHUB_WORKSPACE_IDS;
+  if (
+    scope !== undefined &&
+    (!workspaceId || !scope.split(",").some((id) => id.trim() === workspaceId))
+  )
+    return false;
   return githubConfig() !== null;
 }
 
 type Owner = { userId: string; workspaceId: string; sessionId: string };
 
 export async function githubOwner(workspaceId: string) {
+  if (!githubConfigured(workspaceId)) return { status: 403 } as const;
   const { data } = await getAuth().getSession();
   if (!data?.user || !data.session?.id) return { status: 401 } as const;
   const profile = await resolveApplicationProfile(data.user);
