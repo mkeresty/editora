@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { document, workspaceMember } from "@/db/schema";
+import { document, workspace, workspaceMember } from "@/db/schema";
 import { captureRoom, loadRoom } from "@/lib/collaboration/room";
 import { workspaceFixture } from "@/lib/workspaces/test-fixture";
 
@@ -52,10 +52,10 @@ const commit = vi.fn(
   },
 );
 vi.mock("./sync-provider", () => ({
-  syncTree: async () => ({
+  syncTree: vi.fn(async () => ({
     commitSha: head,
     files: [...remote].map(([path, body]) => ({ path, blobSha: blob(body) })),
-  }),
+  })),
   syncRead: async (_token: string, repo: string, path: string, sha: string) => {
     expect(repo).toBe(repository);
     const body = remote.get(path)!;
@@ -238,6 +238,78 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(await state()).toBeUndefined();
       expect(remote.get(created.path)).toBe("New local body");
       expect(commit).toHaveBeenCalledTimes(writes);
+    });
+
+    it("shares a bounded pass across workspaces even when one has a full backlog", async () => {
+      vi.stubEnv("GITHUB_SYNC_REPOSITORIES", "*");
+      const { connectGithubDirectory } = await import("./directories");
+      const { enableGithubSync, runGithubSync, getGithubSyncStates } =
+        await import("./sync");
+      const { syncTree } = await import("./sync-provider");
+      const add = async (
+        userId: string,
+        workspaceId: string,
+        directory: string,
+      ) => {
+        const d = await connectGithubDirectory(userId, workspaceId, directory, {
+          repository,
+          repositoryId: "135",
+          branch: "main",
+          directory,
+        });
+        await enableGithubSync(userId, workspaceId, d.id, {
+          token: workspaceId,
+          expiresAt: null,
+        });
+      };
+      // These are all older than the second owner's new connection. A
+      // global oldest-first LIMIT would never pick that new connection.
+      for (let i = 0; i < 97; i++)
+        await add(f.owner, f.workspaceId, "backlog/" + i);
+      const other = crypto.randomUUID();
+      await f.db
+        .insert(workspace)
+        .values({
+          id: other,
+          createdBy: f.outsider,
+          name: "Independent team",
+          slug: other,
+        });
+      await f.db
+        .insert(workspaceMember)
+        .values({ workspaceId: other, userId: f.outsider, role: "owner" });
+      await add(f.outsider, other, "personal");
+      const started: string[] = [];
+      const barrier = Promise.withResolvers<void>();
+      vi.mocked(syncTree).mockImplementation(async (token) => {
+        started.push(token);
+        await barrier.promise;
+        return { commitSha: head, files: [] };
+      });
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now");
+      const pass = runGithubSync();
+      try {
+        await vi.waitFor(() => expect(started).toHaveLength(2), {
+          timeout: 4000,
+        });
+        expect(started.sort()).toEqual([other, f.workspaceId].sort());
+      } finally {
+        // Force the dispatch deadline while both transfers are in flight.
+        clock.mockReturnValue(now + 60000);
+        barrier.resolve();
+        await pass;
+        clock.mockRestore();
+      }
+      expect(started).toHaveLength(2);
+      expect(
+        (await getGithubSyncStates(f.owner, f.workspaceId)).filter(
+          (s) => s.status === "active",
+        ),
+      ).toHaveLength(1);
+      const [independent] = await getGithubSyncStates(f.outsider, other);
+      expect(independent.status).toBe("active");
+      expect(await getGithubSyncStates(f.owner, other)).toEqual([]);
     });
   },
 );

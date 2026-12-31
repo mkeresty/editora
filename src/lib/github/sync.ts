@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { document, folder, githubSource, workspaceMember } from "@/db/schema";
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
@@ -643,20 +643,47 @@ async function runFolder(id: string) {
     await persist(tx, state);
   });
 }
+// Give each workspace one turn before a second folder from any workspace.
+// Rank by the last service time so a backlog in one tenant cannot crowd
+// others out of the bounded queue. Only IDs leave PostgreSQL here.
 export async function runGithubSync() {
-  const rows = await db
-    .select({ id: folder.id })
-    .from(folder)
-    .where(isNotNull(folder.githubSync))
-    .orderBy(folder.updatedAt);
-  const start = Date.now();
-  for (const { id } of rows) {
-    if (Date.now() - start > 35000) break;
-    try {
-      await runFolder(id);
-    } catch {
-      // A broken connection must not starve other workspaces.
-      console.error(JSON.stringify({ event: "github_sync_folder_failed" }));
+  const deadline = Date.now() + 35_000;
+  const queue = await db.execute<{ id: string; workspaceId: string }>(sql`
+    WITH ranked AS (
+      SELECT id, workspace_id, updated_at,
+        row_number() OVER (PARTITION BY workspace_id ORDER BY updated_at, id) AS turn,
+        max(updated_at) OVER (PARTITION BY workspace_id) AS serviced
+      FROM ${folder}
+      WHERE github_sync IS NOT NULL
+    )
+    SELECT id, workspace_id AS "workspaceId"
+    FROM ranked
+    ORDER BY turn, serviced, updated_at, id
+    LIMIT 96
+  `);
+  const active = new Set<string>();
+  async function worker() {
+    while (Date.now() < deadline) {
+      const index = queue.findIndex((row) => !active.has(row.workspaceId));
+      if (index < 0) return;
+      const [{ id, workspaceId }] = queue.splice(index, 1);
+      active.add(workspaceId);
+      try {
+        await runFolder(id);
+      } catch {
+        // A broken connection must not starve other workspaces. Advance
+        // its turn even if the encrypted record could not be read.
+        console.error(JSON.stringify({ event: "github_sync_folder_failed" }));
+        await db
+          .update(folder)
+          .set({ updatedAt: new Date() })
+          .where(and(eq(folder.id, id), isNotNull(folder.githubSync)));
+      } finally {
+        active.delete(workspaceId);
+      }
     }
   }
+  // Keep database capacity available for interactive editing. No two
+  // folders in this pass race on the same workspace's branch or mappings.
+  await Promise.all([worker(), worker(), worker()]);
 }
