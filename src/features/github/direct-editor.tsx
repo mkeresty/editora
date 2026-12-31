@@ -25,6 +25,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { GithubLink } from "./github-link";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -232,25 +233,40 @@ export function GithubDirectEditor({
               />
             </Field>
           </div>
-          <Button className="self-start" disabled={busy} type="submit">
+          <Button
+            data-command="githubBrowse"
+            className="self-start"
+            disabled={busy}
+            type="submit"
+          >
             {busy && <Spinner data-icon="inline-start" />}Browse files
           </Button>
         </FieldGroup>
       </form>
       <FieldError>{error}</FieldError>
-      {listing &&
-        (listing.files.length ? (
-          <div className="flex min-w-0 flex-col gap-2">
-            <h2 className="text-sm font-medium wrap-anywhere">
-              {listing.source.repository} · {listing.source.branch} · /
-              {listing.source.path}
-            </h2>
+      {listing && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h2 className="text-sm font-medium wrap-anywhere">
+            <GithubLink source={listing.source}>
+              {listing.source.repository}
+            </GithubLink>{" "}
+            · {listing.source.branch} ·{" "}
+            <GithubLink
+              source={listing.source}
+              path={listing.source.path}
+              folder
+              current
+            >
+              /{listing.source.path || "root"}
+            </GithubLink>
+          </h2>
+          {listing.files.length ? (
             <ul className="flex max-h-[50svh] flex-col gap-1 overflow-y-auto">
               {listing.files.map((path) => (
-                <li key={path}>
+                <li key={path} className="flex items-center gap-2">
                   <Button
                     variant="ghost"
-                    className="w-full justify-start"
+                    className="min-w-0 flex-1 justify-start"
                     disabled={busy}
                     title={path}
                     onClick={() => open({ ...listing.source, path })}
@@ -258,20 +274,22 @@ export function GithubDirectEditor({
                     <FileTextIcon data-icon="inline-start" />
                     <span className="truncate">{path}</span>
                   </Button>
+                  <GithubLink source={listing.source} path={path} />
                 </li>
               ))}
             </ul>
-          </div>
-        ) : (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>No Markdown files</EmptyTitle>
-              <EmptyDescription>
-                Choose another folder or add a Markdown file on GitHub.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ))}
+          ) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>No Markdown files</EmptyTitle>
+                <EmptyDescription>
+                  Choose another folder or add a Markdown file on GitHub.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -418,6 +436,7 @@ function MarkdownEditor({
         <Button
           size="sm"
           variant="ghost"
+          data-command="githubBack"
           onClick={close}
           disabled={dirty || !!busy}
         >
@@ -436,9 +455,14 @@ function MarkdownEditor({
       </div>
       <div className="flex flex-col gap-1 wrap-anywhere">
         <p className="text-sm text-muted-foreground">
-          {source.repository} · {source.branch}
+          <GithubLink source={source}>{source.repository}</GithubLink> ·{" "}
+          {source.branch}
         </p>
-        <h2 className="font-medium">{source.path}</h2>
+        <h2 className="font-medium">
+          <GithubLink source={source} path={source.path} current>
+            {source.path}
+          </GithubLink>
+        </h2>
       </div>
       <Field>
         <FieldLabel htmlFor="direct-markdown">Markdown</FieldLabel>
@@ -494,6 +518,7 @@ function MarkdownEditor({
         {canPublish && (
           <Button
             disabled={!dirty || !!busy || conflict}
+            data-command="githubSave"
             onClick={() => save()}
           >
             <GitCommitHorizontalIcon data-icon="inline-start" />
@@ -501,12 +526,21 @@ function MarkdownEditor({
           </Button>
         )}
         {!dirty && (
-          <Button variant="outline" disabled={!!busy} onClick={() => refresh()}>
+          <Button
+            variant="outline"
+            disabled={!!busy}
+            data-command="githubRefresh"
+            onClick={() => refresh()}
+          >
             <RefreshCwIcon data-icon="inline-start" />
             Refresh from GitHub
           </Button>
         )}
-        <Button variant="outline" onClick={download}>
+        <Button
+          variant="outline"
+          data-command="githubDownload"
+          onClick={download}
+        >
           <DownloadIcon data-icon="inline-start" />
           {dirty ? "Download draft" : "Download file"}
         </Button>

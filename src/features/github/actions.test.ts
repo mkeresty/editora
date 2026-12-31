@@ -72,6 +72,11 @@ function submit(branch = " drafts ") {
     {
       documentId: "different-document",
       title: "Previous",
+      source: {
+        repository: file.repository,
+        branch: file.branch,
+        path: file.path,
+      },
       upstreamChanged: false,
       changes: [],
     },
@@ -170,6 +175,11 @@ describe("GitHub import actions", () => {
     });
     expect(await submit()).toEqual({
       documentId,
+      source: {
+        repository: file.repository,
+        branch: file.branch,
+        path: file.path,
+      },
       title: "Local title",
       upstreamChanged: true,
       changes: [
@@ -194,12 +204,22 @@ describe("GitHub import actions", () => {
       .mockResolvedValueOnce({ ...existing, local: "x".repeat(500_001) });
     expect(await submit()).toEqual({
       documentId,
+      source: {
+        repository: file.repository,
+        branch: file.branch,
+        path: file.path,
+      },
       title: "Guide",
       upstreamChanged: false,
       changes: [],
     });
     expect(await submit()).toEqual({
       documentId,
+      source: {
+        repository: file.repository,
+        branch: file.branch,
+        path: file.path,
+      },
       title: "Guide",
       upstreamChanged: false,
       changes: null,

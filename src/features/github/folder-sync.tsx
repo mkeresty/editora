@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { GithubLink } from "./github-link";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import type { GithubDirectory } from "@/lib/github/directories";
@@ -37,6 +38,7 @@ export function SyncConsent({
           <input
             type="checkbox"
             className="size-4"
+            data-command="githubSync"
             name="approveSync"
             value="yes"
             required
@@ -64,10 +66,12 @@ export function SyncConsent({
 }
 
 export function SyncStatus({
+  connection,
   workspaceId,
   state,
 }: {
   workspaceId: string;
+  connection: GithubDirectory;
   state: SyncState;
 }) {
   const router = useRouter();
@@ -134,13 +138,15 @@ export function SyncStatus({
         <div className="flex max-h-64 flex-col gap-1 overflow-auto">
           <h4 className="font-medium">Linked notes</h4>
           {state.linked.map(({ path, documentId }) => (
-            <Link
-              key={documentId}
-              className="wrap-anywhere underline"
-              href={"/app/doc/" + documentId}
-            >
-              {path}
-            </Link>
+            <div key={documentId} className="flex items-center gap-2">
+              <Link
+                className="wrap-anywhere underline"
+                href={"/app/doc/" + documentId}
+              >
+                {path}
+              </Link>{" "}
+              <GithubLink source={connection} path={path} />
+            </div>
           ))}
         </div>
       )}

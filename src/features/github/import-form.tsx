@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
+import { GithubLink } from "./github-link";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -92,8 +93,12 @@ export function GithubImportForm({
             setEdited(true);
           }}
         >
-          <ToggleGroupItem value="import">Import existing</ToggleGroupItem>
-          <ToggleGroupItem value="create">Publish new file</ToggleGroupItem>
+          <ToggleGroupItem data-command="githubImport" value="import">
+            Import existing
+          </ToggleGroupItem>
+          <ToggleGroupItem data-command="githubPublish" value="create">
+            Publish new file
+          </ToggleGroupItem>
         </ToggleGroup>
       )}
       {create && !notes?.length ? (
@@ -146,6 +151,7 @@ export function GithubImportForm({
             <Field>
               <FieldLabel htmlFor="repository">Repository</FieldLabel>
               <Input
+                data-command={notes ? undefined : "githubImport"}
                 {...field("repository")}
                 placeholder="owner/repository"
                 required
@@ -222,7 +228,13 @@ export function GithubImportForm({
                     >
                       {result.title}
                     </Link>
-                    . Your draft is unchanged.
+                    . Your draft is unchanged.{" "}
+                    <GithubLink
+                      source={result.source}
+                      path={result.source.path}
+                    >
+                      View file on GitHub
+                    </GithubLink>
                   </p>
                   <p>
                     {result.upstreamChanged
@@ -303,14 +315,16 @@ function PublishForm({
         {create && (
           <>
             The note now links to{" "}
-            <strong className="wrap-anywhere">
+            <GithubLink source={review} path={review.path}>
               {review.repository}/{review.path}
-            </strong>{" "}
+            </GithubLink>{" "}
             on <strong className="wrap-anywhere">{review.branch}</strong>.{" "}
           </>
         )}
         <a
           className="underline"
+          target="_blank"
+          rel="noopener noreferrer"
           href={`https://github.com/${review.repository}/commit/${result.commit}`}
         >
           View commit {result.commit.slice(0, 7)}

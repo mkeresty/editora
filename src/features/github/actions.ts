@@ -27,6 +27,7 @@ export type ImportState =
   | {
       documentId: string;
       title: string;
+      source: { repository: string; branch: string; path: string };
       upstreamChanged: boolean;
       changes: ChangeBlock[] | null;
       review?: ReturnType<typeof createReview>;
@@ -75,6 +76,11 @@ export async function importGithubAction(
       return {
         documentId: result.documentId,
         title: result.title,
+        source: {
+          repository: file.repository,
+          branch: file.branch,
+          path: file.path,
+        },
         upstreamChanged: result.upstreamChanged,
         changes,
         ...(publisher

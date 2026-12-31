@@ -2,8 +2,15 @@
 
 import { FolderGit2Icon } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type FormEvent,
+} from "react";
 
+import { GithubLink } from "./github-link";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -116,7 +123,6 @@ export function GithubDirectories({
 
   return (
     <>
-      <Separator />
       <section
         aria-label="GitHub folders"
         className="flex min-w-0 flex-col gap-4"
@@ -129,6 +135,7 @@ export function GithubDirectories({
               type="button"
               variant="outline"
               disabled={!hydrated || pending}
+              data-command={connecting ? undefined : "githubFolder"}
               aria-expanded={connecting}
               onClick={() => {
                 setConnecting(!connecting);
@@ -224,11 +231,24 @@ export function GithubDirectories({
                 ))}
               </select>
               <FieldDescription className="wrap-anywhere">
-                {current.repository} · {current.branch} · /{current.directory}
+                <GithubLink source={current}>{current.repository}</GithubLink> ·{" "}
+                {current.branch} ·{" "}
+                <GithubLink
+                  source={current}
+                  path={current.directory}
+                  folder
+                  current
+                >
+                  /{current.directory || "root"}
+                </GithubLink>
               </FieldDescription>
             </Field>
             {sync ? (
-              <SyncStatus workspaceId={workspaceId} state={sync} />
+              <SyncStatus
+                connection={current}
+                workspaceId={workspaceId}
+                state={sync}
+              />
             ) : connected && syncFolderIds.includes(current.id) && !confirm ? (
               <SyncConsent
                 key={current.id}
@@ -241,7 +261,12 @@ export function GithubDirectories({
                 <form method="post" onSubmit={submit}>
                   <input type="hidden" name="intent" value="browse" />
                   <input type="hidden" name="folderId" value={current.id} />
-                  <Button type="submit" variant="outline" disabled={pending}>
+                  <Button
+                    data-command={listing ? "githubRefresh" : "githubBrowse"}
+                    type="submit"
+                    variant="outline"
+                    disabled={pending}
+                  >
                     {listing ? "Refresh files" : "Browse files"}
                   </Button>
                 </form>
@@ -250,6 +275,7 @@ export function GithubDirectories({
                     type="button"
                     variant="outline"
                     disabled={pending}
+                    data-command="githubPublishFolder"
                     onClick={() => chooseFile(current)}
                   >
                     Publish to folder
@@ -259,6 +285,7 @@ export function GithubDirectories({
                   type="button"
                   variant="ghost"
                   disabled={pending}
+                  data-command={confirm ? undefined : "githubDisconnect"}
                   onClick={() => setConfirm(!confirm)}
                 >
                   {confirm ? "Cancel" : "Disconnect folder"}
@@ -400,6 +427,7 @@ function DirectoryFiles({
                   >
                     {path}
                   </Link>
+                  <GithubLink source={connection} path={path} />
                   <Button
                     type="button"
                     size="sm"
@@ -457,6 +485,7 @@ function DirectoryFiles({
                     >
                       {path}
                     </FieldLabel>
+                    <GithubLink source={connection} path={path} />
                   </Field>
                 );
               })}
