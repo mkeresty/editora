@@ -1,0 +1,40 @@
+// Loopback-only test double for the hosted Neon Auth HTTP endpoints used by
+// Playwright. The app still uses its normal proxy, cookies and session checks.
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+
+const sessions = new Map();
+const cookie = "__Secure-neon-auth.session_token";
+createServer(async (request, response) => {
+  const path = new URL(request.url, "http://localhost").pathname;
+  const send = (data, status = 200) => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(data));
+  };
+  if (path === "/health") return send({ ok: true });
+  const token = (request.headers.cookie || "").split(/; */)
+    .find((entry) => entry.startsWith(cookie + "="))?.slice(cookie.length + 1);
+  if (path === "/auth/get-session") return send(sessions.get(token) ?? null);
+
+  if (path === "/auth/sign-up/email" && request.method === "POST") {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { name, email } = JSON.parse(body);
+    if (!name || !email?.endsWith("@example.com")) return send({ message: "Test users only" }, 400);
+    const now = new Date();
+    const user = { id: randomUUID(), name, email, emailVerified: true, createdAt: now, updatedAt: now };
+    const session = {
+      id: randomUUID(), userId: user.id, token: randomUUID(), createdAt: now, updatedAt: now,
+      expiresAt: new Date(Date.now() + 3_600_000),
+    };
+    sessions.set(session.token, { user, session });
+    response.setHeader("set-cookie", `${cookie}=${session.token}; HttpOnly; Secure; SameSite=Lax; Path=/`);
+    return send({ user, token: session.token });
+  }
+  if (path === "/auth/sign-out" && request.method === "POST") {
+    sessions.delete(token);
+    response.setHeader("set-cookie", `${cookie}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
+    return send({ success: true });
+  }
+  send({ message: "Unsupported test request" }, 404);
+}).listen(3198, "127.0.0.1");

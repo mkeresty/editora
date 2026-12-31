@@ -1,4 +1,4 @@
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 
 /**
  * Fails any test whose page throws an uncaught runtime error
@@ -20,3 +20,14 @@ export const test = base.extend({
 });
 
 export { expect };
+
+export async function signUp(page: Page, name: string): Promise<string> {
+  const email = `e2e-${crypto.randomUUID()}@example.com`;
+  await page.goto("/sign-up");
+  await page.getByLabel("Name").fill(name);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("supersecret1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL(/\/app$/);
+  return email;
+}

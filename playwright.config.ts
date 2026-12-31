@@ -1,40 +1,49 @@
 import { defineConfig } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
-const COLLAB_SECRET = "e2e-collab-secret";
-const COLLAB_HOST = "127.0.0.1:1999";
+const external = process.env.E2E_EXTERNAL_SERVER === "1";
+const hosted = process.env.E2E_HOSTED_AUTH === "1";
+const database = process.env.TEST_DATABASE_URL;
+const secret = randomUUID();
+const authUrl = "http://127.0.0.1:3198";
+
+if (!external && (!database || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(database).hostname))) {
+  throw new Error("Set TEST_DATABASE_URL to a migrated local PostgreSQL test database.");
+}
 
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   retries: 0,
-  // Two browsers (the multiplayer gate needs exactly two) against a compiling
-  // dev server + party runtime; more workers starve the machine and flake.
   workers: 2,
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
   },
-  webServer: process.env.E2E_EXTERNAL_SERVER
-    ? undefined
-    : [
-        // The collaboration server must be up before the app: the dev server
-        // inlines NEXT_PUBLIC_COLLAB_HOST and clients connect on first load.
-        {
-          command: `PORT=1999 APP_URL=http://localhost:${PORT} COLLAB_API_SECRET=${COLLAB_SECRET} bunx tsx server/collab.ts`,
-          url: `http://127.0.0.1:1999`,
-          reuseExistingServer: true,
-          timeout: 30_000,
-        },
-        {
-          command: `bun run dev --port ${PORT}`,
-          url: `http://localhost:${PORT}`,
-          reuseExistingServer: true,
-          timeout: 30_000,
-          env: {
-            NEXT_PUBLIC_COLLAB_HOST: COLLAB_HOST,
-            COLLAB_API_SECRET: COLLAB_SECRET,
-          },
-        },
-      ],
+  webServer: external ? undefined : [
+    ...(!hosted ? [{
+      command: "node e2e/auth-service.mjs",
+      url: authUrl + "/health",
+    }] : []),
+    {
+      command: "bun run collab",
+      url: "http://127.0.0.1:1999",
+      env: { PORT: "1999", APP_URL: `http://localhost:${PORT}`, COLLAB_API_SECRET: secret },
+    },
+    {
+      command: `bun run dev --hostname 127.0.0.1 --port ${PORT}`,
+      url: `http://localhost:${PORT}`,
+      timeout: 90_000,
+      env: {
+        DATABASE_URL: database ?? "",
+        NEXT_PUBLIC_COLLAB_HOST: "127.0.0.1:1999",
+        COLLAB_API_SECRET: secret,
+        ...(!hosted ? {
+          NEON_AUTH_BASE_URL: authUrl + "/auth",
+          NEON_AUTH_COOKIE_SECRET: randomUUID(),
+        } : {}),
+      },
+    },
+  ],
 });

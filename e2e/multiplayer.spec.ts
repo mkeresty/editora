@@ -1,117 +1,106 @@
-import { expect, test, type Page } from "@playwright/test";
-import { test as pageErrorTest } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { expect, signUp, test } from "./fixtures";
 
-/**
- * Phase 4 gate (ARCHITECTURE.md): two browsers converge reliably.
- *
- * User A creates a document and writes; user B opens the same document, sees
- * A's text, writes back, and A sees it. Also asserts presence is exchanged.
- *
- * Skips (with a loud note) when the app under test was started without the
- * collaboration env — e.g. a reused dev server.
- */
-
-async function signUp(page: Page, name: string): Promise<string> {
-  await page.goto("/sign-up");
-  // No name interpolation: display names contain spaces, emails must not.
-  const email = `mp-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}@example.com`;
-  await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill("supersecret1");
-
-  // On a cold dev server the first click can land before hydration; retry
-  // until the navigation actually happens.
-  const button = page.getByRole("button", { name: "Create account" });
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    await button.click();
-    try {
-      await page.waitForURL(/app$/, { timeout: 5_000 });
-      return email;
-    } catch {
-      // not through yet — click again
-    }
-  }
-  await page.waitForURL(/app$/);
-  return email;
+async function createDocument(page: Page) {
+  await signUp(page, "Alice Writer");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  await page.waitForURL(/\/app\/doc\//);
+  await expect(page.locator(".tiptap-prose")).toBeEditable({ timeout: 30_000 });
+  return page.url();
 }
 
-pageErrorTest("two users edit the same document concurrently", async ({
-  browser,
-  request,
+async function invite(page: Page, viewer = false) {
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await page.getByRole("menuitem", { name: "Invite people" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /Invite to/ })).toBeVisible();
+  if (viewer) await dialog.getByText("Can view", { exact: true }).click();
+  const input = dialog.getByLabel("Invite link");
+  await expect(input).toHaveValue(/\/app\/join\//);
+  const link = await input.inputValue();
+  await page.keyboard.press("Escape");
+  return link;
+}
+
+async function join(page: Page, link: string) {
+  await page.goto(link);
+  await page.getByRole("button", { name: "Join workspace" }).click();
+  await page.waitForURL(/\/app$/);
+}
+
+test("concurrent writers converge, reconnect and reopen a durable document", async ({
+  page: a, browser, request,
 }) => {
   test.setTimeout(120_000);
-  const probe = await await request.post("/api/collab/ticket", {
-    data: { documentId: "probe" },
-  });
-  test.skip(
-    probe.status() === 503,
-    "Collaboration is not configured on the app under test",
-  );
-  expect(probe.status()).toBe(401); // enabled, and correctly rejecting anon
-
-  const contextA = await browser.newContext();
-  const pageA = await contextA.newPage();
-  await signUp(pageA, "Alice Writer");
-
-  await pageA.getByRole("button", { name: "New document" }).first().click();
-  await pageA.waitForURL(/\/app\/doc\//);
-  const documentUrl = pageA.url();
-
-  // Wait for A's live editor (collaboration sync must complete first).
-  const editorA = pageA.locator(".tiptap-prose");
-  await editorA.click();
-  await editorA.type("# Shared notes");
-
-  // A creates a join link via the real product flow (workspace menu).
-  await pageA.getByRole("button", { name: "Switch workspace" }).click();
-  await pageA
-    .locator("[data-slot=dropdown-menu-content]")
-    .getByRole("menuitem", { name: "Invite people" })
-    .click();
-  const inviteDialog = pageA.getByRole("dialog");
-  await expect(
-    inviteDialog.getByRole("heading", { name: /Invite to/ }),
-  ).toBeVisible();
-  const inviteLink = await inviteDialog
-    .getByLabel("Invite link")
-    .inputValue();
-  expect(inviteLink).toContain("/app/join/");
-  await pageA.keyboard.press("Escape");
-
-  const contextB = await browser.newContext();
-  const pageB = await contextB.newPage();
-  await signUp(pageB, "Bob Writer");
-
-  // B redeems the link and lands in A's workspace.
-  await pageB.goto(inviteLink);
-  await pageB.waitForURL(/app$/);
-
-  // B opens A's document — membership grants access.
-  await pageB.goto(documentUrl);
-
-  // B sees A's text.
-  const editorB = pageB.locator(".tiptap-prose");
-  await expect(editorB).toContainText("Shared notes", { timeout: 20_000 });
-
-  // B writes; A sees it.
-  await editorB.click();
-  await editorB.press("ControlOrMeta+End");
-  await editorB.press("Enter");
-  await editorB.type("Edited from B");
-  await expect(editorA).toContainText("Edited from B", { timeout: 20_000 });
-
-  // A writes below B; B sees it (convergence in both directions).
-  await editorA.press("ControlOrMeta+End");
+  const probe = await request.post("/api/collab/ticket", { data: { documentId: "probe" } });
+  expect(probe.status(), "The multiplayer release gate requires a configured service").toBe(401);
+  const url = await createDocument(a);
+  const editorA = a.locator(".tiptap-prose");
+  await editorA.pressSequentially("# Shared notes");
   await editorA.press("Enter");
-  await editorA.type("Edited from A");
-  await expect(editorB).toContainText("Edited from A", { timeout: 20_000 });
+  const link = await invite(a);
 
-  // Presence: each side sees the other's avatar (title carries the name).
-  await expect(pageA.getByTitle("Bob Writer")).toBeVisible();
-  await expect(pageB.getByTitle("Alice Writer")).toBeVisible();
+  const b = await browser.newPage();
+  const errors: string[] = [];
+  b.on("pageerror", (e) => errors.push(e.message));
+  await signUp(b, "Bob Writer");
+  const documentId = url.split("/").at(-1);
+  const denied = await b.request.post("/api/collab/ticket", { data: { documentId } });
+  expect(denied.status()).toBe(404);
+  await join(b, link);
+  await b.goto(url);
+  const editorB = b.locator(".tiptap-prose");
+  await expect(editorB).toContainText("Shared notes", { timeout: 20_000 });
+  await expect(a.getByTitle("Bob Writer", { exact: true })).toBeVisible();
+  await expect(b.getByTitle("Alice Writer", { exact: true })).toBeVisible();
 
-  await contextA.close();
-  await contextB.close();
+  // Insert one operation per writer at the same position, without waiting
+  // for either peer's edit to reach the other.
+  await Promise.all([editorA.locator("p").last().click(), editorB.locator("p").last().click()]);
+  await Promise.all([a.keyboard.insertText("From Alice"), b.keyboard.insertText("From Bob")]);
+  await expect(editorA).toContainText("From Bob");
+  await expect(editorB).toContainText("From Alice");
+  await expect(a.locator(".collaboration-carets__caret")).toBeVisible();
+
+  await b.context().setOffline(true);
+  await expect(b.getByRole("button", { name: "Retry connection" })).toBeVisible();
+  await editorB.locator("p").last().click();
+  await b.keyboard.insertText("Offline draft");
+  await expect(b.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  await editorA.locator("p").last().click();
+  await a.keyboard.insertText("Still online");
+  await b.context().setOffline(false);
+  await expect(editorA).toContainText("Offline draft", { timeout: 20_000 });
+  await expect(editorB).toContainText("Still online", { timeout: 20_000 });
+  await expect(b.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
+  await expect(a.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
+  await b.close();
+  await a.goto("/app");
+  await a.goto(url);
+  await expect(editorA.locator("h1")).toHaveText("Shared notes");
+  for (const text of ["From Alice", "From Bob", "Offline draft", "Still online"]) {
+    await expect(editorA).toContainText(text);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("a viewer follows edits without gaining workspace or document write controls", async ({
+  page, browser,
+}) => {
+  const url = await createDocument(page);
+  const link = await invite(page, true);
+  const viewer = await browser.newPage();
+  await signUp(viewer, "Vera Reader");
+  await join(viewer, link);
+  await viewer.goto(url);
+  const content = viewer.locator(".tiptap-prose");
+  await expect(viewer.getByText("View only", { exact: true })).toBeVisible();
+  await expect(content).toHaveAttribute("contenteditable", "false");
+  await expect(viewer.getByLabel("Document title")).not.toBeEditable();
+  await expect(viewer.getByRole("button", { name: /New document|Write mode|Markdown source/ })).toHaveCount(0);
+  await page.locator(".tiptap-prose").pressSequentially("Live for everyone");
+  await expect(content).toContainText("Live for everyone");
+  await viewer.getByRole("button", { name: "Switch workspace" }).click();
+  await expect(viewer.getByRole("menuitem", { name: "Invite people" })).toHaveCount(0);
+  await viewer.close();
 });

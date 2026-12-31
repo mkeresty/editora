@@ -20,19 +20,19 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | Ticket | Priority | State | Depends on | Acceptance criteria |
 | --- | --- | --- | --- | --- |
 | ARCH-1 Shared contract | P0 | Done | — | Record role, room, persistence and navigation contracts before implementation. Assign disjoint worktrees. |
-| ACL-1 Access boundary | P0 | In progress | ARCH-1 | Add viewer migration. Reject foreign or missing document and folder IDs and all viewer mutations. Demonstrate owner and editor success against PostgreSQL. |
-| SHARE-1 Invitations | P0 | In progress | ACL-1 | Only owners issue or rotate editor and viewer links. Concurrent requests agree. Rotated links fail and existing roles survive redemption. |
-| WS-1 Shared workspaces | P0 | In progress | ACL-1, SHARE-1 | Explicitly join and switch. Deep links, tree, recents and creations target the displayed workspace. Reload preserves the selection. Hide viewer write commands. |
-| MP-1 Realtime client | P0 | In progress | ARCH-1, MP-2 | Show authenticated peers and selections, bind once after sync, reconnect with pending edits, expose failures and retry. Show saved only for durable changes. |
-| MP-2 Room authority | P0 | In progress | ARCH-1, ACL-1 | Signed document tickets enforce read-only sockets. Seed once before sync. Fail closed on cold-load errors. Atomically persist Yjs and Markdown, acknowledge only committed snapshots and recover after storage errors. |
-| ED-1 Editor integrity | P0 | In progress | MP-1, MP-2 | Guard source drafts against peer edits, prevent stale title and body overwrites, provide member-only copy link, keep solo shortcuts and export. |
+| ACL-1 Access boundary | P0 | Verified locally | ARCH-1 | Add viewer migration. Reject foreign or missing document and folder IDs and all viewer mutations. Demonstrate owner and editor success against PostgreSQL. |
+| SHARE-1 Invitations | P0 | Verified locally | ACL-1 | Only owners issue or rotate editor and viewer links. Concurrent requests agree. Rotated links fail and existing roles survive redemption. |
+| WS-1 Shared workspaces | P0 | Verified locally | ACL-1, SHARE-1 | Explicitly join and switch. Deep links, tree, recents and creations target the displayed workspace. Reload preserves the selection. Hide viewer write commands. |
+| MP-1 Realtime client | P0 | Verified locally | ARCH-1, MP-2 | Show authenticated peers and selections, bind once after sync, reconnect with pending edits, expose failures and retry. Show saved only for durable changes. |
+| MP-2 Room authority | P0 | Verified locally | ARCH-1, ACL-1 | Signed document tickets enforce read-only sockets. Seed once before sync. Fail closed on cold-load errors. Atomically persist Yjs and Markdown, acknowledge only committed snapshots and recover after storage errors. |
+| ED-1 Editor integrity | P0 | Verified locally | MP-1, MP-2 | Guard source drafts against peer edits, prevent stale title and body overwrites, provide member-only copy link, keep solo shortcuts and export. |
 | QA-1 Launch suite | P0 | In progress | ACL-1, WS-1, MP-1, MP-2, ED-1 | Run mandatory concurrent writer, presence, viewer, denied access, recovery, persistence and navigation checks against isolated services. Gate CI on schema, unit, browser, lint, types and production build. |
-| OPS-1 Release preparation | P0 | Open | QA-1 | Document service setup, compatible rollout and rollback. Remove temporary OAuth debug tracing. Verify migration replay and production build without production secrets. |
+| OPS-1 Release preparation | P0 | In progress | QA-1 | Document service setup, compatible rollout and rollback. Remove temporary OAuth debug tracing. Verify migration replay and production build without production secrets. |
 | OPS-2 Staging verification | P0 | Pending environment | OPS-1 | Verify real Neon login, OAuth redirect and signed cookies on the approved host. Run cold-start, connection loss and restore checks in staging with service logs and alerts. |
-| SEARCH-1 Discovery | P1 | Open | WS-1 | Keyboard palette returns scoped title and content matches with bounded results. Ignore stale replies and exclude other workspaces. |
-| HIST-1 Revisions | P1 | Open | ACL-1, MP-2 | Save meaningful attributed versions and list them in order. Preserve prior versions and prevent duplicate numbers on concurrent saves. |
-| HIST-2 Review and restore | P1 | Open | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
-| TALK-1 Discussions | P1 | Open | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
+| SEARCH-1 Discovery | P1 | Verified locally | WS-1 | Keyboard palette returns scoped title and content matches with bounded results. Ignore stale replies and exclude other workspaces. |
+| HIST-1 Revisions | P1 | Verified locally | ACL-1, MP-2 | Save meaningful attributed versions and list them in order. Preserve prior versions and prevent duplicate numbers on concurrent saves. |
+| HIST-2 Review and restore | P1 | In progress | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
+| TALK-1 Discussions | P1 | In progress | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
 | TALK-2 Mentions | P1 | Open | TALK-1 | Resolve workspace identities, notify once per mention and exclude users who lost access. |
 | GIT-1 Repository import | P1 | Open | ACL-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
 | GIT-2 Publishing | P1 | Open | GIT-1, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
@@ -52,3 +52,5 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 
 - 2026-12-30 — Recovered the launch discussion, audited the baseline and assigned three parallel worktrees. Integrated the additive viewer migration and permission predicates. Started disposable loopback PostgreSQL for migrations and regression tests.
 - Staging credentials and the public domain transition have not been verified. Hosted OAuth and production deployment remain separate release checks.
+- 2026-12-30 — Integrated ACL, role-specific invites, switching, realtime server and editor, bounded search and attributed revision storage. The first integrated PostgreSQL and socket suite passed 145 tests. Twelve Chromium journeys passed with the local auth fixture. The first two-writer run exposed platform-dependent caret placement in the test. Targeting the paragraph explicitly fixed the assertion.
+- 2026-12-30 — A second work cycle covers review and restore, responsive controls, and quoted discussions. Applied the additive thread migration on the test database. Comments attach to paired Yjs relative positions, with a unique quote fallback for solo documents. Viewers can read threads.
