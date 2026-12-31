@@ -7,13 +7,16 @@ Editora is a shared Markdown workspace for technical teams. The [Editorial.sh la
 - Invite editors or viewers, switch workspaces, organize documents in collections and search titles and content from the keyboard.
 - Co-edit with live selections and presence. Reconnect after going offline and check when a change has reached PostgreSQL.
 - Work in rich text or Markdown source. Import a UTF-8 `.md` or `.markdown` file up to 512 KiB and export Markdown.
-- Discuss selected text, reply, resolve threads and mention a teammate. Review mentions and recent workspace activity.
+- Highlight a passage in Write mode and choose **Add comment**. Open **Comments** to reply, resolve threads and mention teammates.
+- Share one document with a guest using **Share → Create guest link**. The guest sees saved Markdown without workspace navigation or editing privileges.
 - Request a copyedit for selected text and review the proposal together in Comments when the [optional adapter](DEPLOYMENT.md#optional-copyediting-adapter) is enabled.
 - Save checkpoints, review attributed diffs and restore a version through the live editor.
 
 Hosted content uses server-managed authenticated encryption at rest and TLS in transit. Authorized users and the application can read the content. Database identifiers, relationships, roles, times and workflow flags remain queryable. A copied document link requires membership.
 
-An optional GitHub App lets owners import a repository file and compare it again later. Outbound publishing, live agent presence and document-only guest access are tracked separately. GitHub sign-in authenticates an account. It grants no repository publishing rights.
+An optional read-only GitHub App lets workspace owners import and compare an existing Markdown file. A second App permits an explicitly reviewed direct commit to that file. Autosave writes only to Editora. GitHub sign-in alone grants no repository rights. See the [GitHub setup](DEPLOYMENT.md#optional-github-app) for scope and revocation.
+
+The optional copyeditor shares its selection and active status with document peers. The built-in adapter applies English proofreading rules. A reviewer decides whether to apply each suggestion.
 
 ## Run locally
 

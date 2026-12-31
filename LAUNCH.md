@@ -6,25 +6,32 @@ This is the implementation tracker for the Native repository. The launch discuss
 
 ## Release status
 
-[Editora](https://editora.sh) is live at `3f7e041` on [Vercel](https://vercel.com/keresty/editora/8o8qkkQB6E2vWTrvhMG82fhSkHjb) and [Render](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70/deploys/dep-dcqrdkbncjis739tc7j0). The real-time endpoint is `wss://editora-collab.onrender.com`. Both services use the same main branch. OPS-2 remains open for operational and provider checks.
+[Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from main. Production application changes were verified on [Vercel revision aaf76d1](https://vercel.com/keresty/editora/A2eLjGtBx2hiKQqnE5269ub4wvyR) with migration 0009. The real-time endpoint is `wss://editora-collab.onrender.com`.
 
-### Production verification · 2026-12-30 EST
+### Follow-up verification · 2026-12-30 EST
+
+- Deployed the three-user regression coverage and release notes. Integrated guest access, copyeditor presence and publication from three independent worktrees. Type checking, lint, the build, 521 automated tests and all 31 local browser journeys passed. A separate browser run replaced the room process twice. Two writers preserved edits made during the outage and reopened the same merged text from storage.
+- Production passed the editor regression in Chromium, Firefox and WebKit. The test measures title line height, clicks after the document and in a paragraph gap, types immediately and posts a comment from the selection menu. The initial attempt exposed asynchronous focus losing input. Synchronous ProseMirror selection and focus fixed it. Dark mode uses neutral surfaces.
+- Production Chromium passed shared discussions, guest acceptance and revocation, two-writer reconnect, a read-only viewer and three simultaneous sessions across ticket renewal and removal. Cleaned up 14 disposable browser identities after verifying their scope. The storage scan authenticated 176 protected fields with zero plaintext or pending rotation.
+- Completed GitHub social login, then independently authorized two private GitHub Apps installed only on the sandbox repository. Imported README.md, requested a rules-based correction, approved it and published [one reviewed commit](https://github.com/mkeresty/editora-integration-sandbox/commit/cc5b576483ee1f5d2ea23adc930f9edc5805f386). A fresh comparison matched GitHub. Suspending the reader stopped access, restoring it re-enabled comparison, and ending the session required fresh authorization. The automated provider fixture also rejected an obsolete review after a second-tab edit.
+- The two integrations are restricted to the disposable pilot workspace. The built-in proofreader stores no input itself, uses no external model and incurs no model charge. The app stores encrypted proposals with the discussion. Live model testing still requires a selected provider and data policy.
+
+### Initial production verification · 2026-12-30 EST
 
 - 35 production checks passed. Chromium ran 27, including one HTTP readiness probe. Firefox and WebKit each repeated fresh login, permission changes, two-writer reconnect and a read-only session. The bundled WebKit driver failed during page creation on macOS 14, so the WebKit checks used a compatible Playwright 1.51.1 and WebKit 18.4 pair. No repository dependencies changed.
 - Removed all 49 disposable profiles and their managed test identities after checking account markers, membership and authorship boundaries. Confirmed the pre-upgrade profile, workspace, folder, document and version IDs remained. The final encryption scan authenticated 153 protected fields in 73 rows with zero plaintext or rotation candidates.
 - Rehearsed an encrypted backup restore in isolation and compared all ten application tables. The final paused snapshot matched the rehearsal. This backup excludes Neon-managed authentication. Applied migrations through 0008 to hosted PostgreSQL 18 over verified TLS. Four existing Markdown bodies differed from their room snapshots. Saved both representations as eight encrypted recovery versions without replacing either original.
 - Fixed WebSocket host parsing for Render's HTTPS URL and retained upstream Neon OAuth changes. Verified Vercel readiness, HSTS, the private endpoint's anonymous denial and Render's authenticated storage check.
 - Tested with independent temporary hosted identities. Both writers converged after simultaneous edits, a disconnect, edits on both sides and a cold reopen. A three-user Chromium session validated presence, read-only access, grant renewal, removal and continued delivery to authorized peers. The removed viewer received no later edit. A test assertion initially used the wrong matcher for a read-only div. Checking its actual contenteditable attribute fixed the test.
-- Tested hosted sign-up, fresh password login, secure HttpOnly session cookies, anonymous return links, workspace isolation, search, discussions, mentions, conflict handling, history, Markdown import and export, collections, deletion, keyboard commands and narrow screens. Google and GitHub reached their provider pages. Personal consent and callbacks remain untested. Legacy-account OTP, GitHub App and AI fixture cases ran locally only.
+- Tested hosted sign-up, fresh password login, secure HttpOnly session cookies, anonymous return links, workspace isolation, search, discussions, mentions, conflict handling, history, Markdown import and export, collections, deletion, keyboard commands and narrow screens. Google and GitHub reached their provider pages. At this stage the checks stopped at the provider pages. Legacy-account OTP, GitHub App and AI fixture cases ran locally only.
 
-The 32 tickets include 26 completed or locally verified items. Provider checks, operations, publishing, agent presence and document-only guest access remain tracked below. GitHub import and AI suggestions are separately opt-in.
+The remaining gates are listed below. Historical audit and initial verification counts describe the earlier release.
 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
-| OPS-2 | Production login, multiplayer, TLS and a logical backup restore passed. | Verify social callbacks, email delivery, provider backup retention and restoration, alert delivery and controlled restart under load in staging. |
-| GIT-1A and GIT-2 | Read-only import and diff use mocked provider responses. | Test the GitHub App on an authorized sandbox, then add separately authorized publishing with a final upstream check. |
-| AI-2 and AI-3 | Scoped proposals work with a test adapter. Approved changes go through a human editor. | Verify a real adapter's limits and data policy, then test the separate presence and lifecycle of an agent. |
-| GUEST-1 | Invitations grant workspace membership. Copied document links do not grant access. | Exercise a document-only grant across the page, APIs, discussion, discovery and room service without exposing the rest of the workspace. |
+| OPS-2 | Production GitHub login, multiplayer, TLS, a logical backup restore and isolated process recovery passed. | Verify Google callback, provider email delivery, backup retention and provider restore, alert delivery and controlled restart under staging load. |
+| AI-2 | Rules-based proofreading passed on production, with disclosure and review. | Verify retention, rate and cost limits before enabling a third-party model. |
+
 
 **Operational limits.** Keep unsaved tabs open. Pending edits are held in memory until a durable acknowledgement. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
 
@@ -74,17 +81,17 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | TALK-1 Discussions | P1 | Verified locally | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
 | TALK-2 Mentions | P1 | Verified locally | TALK-1 | Resolve workspace identities, notify once per mention and exclude users who lost access. |
 | PORT-1 Local import | P1 | Verified locally | ACL-1, HIST-1 | Import a UTF-8 .md or .markdown file up to 512 KiB as a new document. Preserve version one. Retain images and tables through live editing. |
-| GIT-1 Repository import | P1 | Verified with fixtures | ACL-1, ENC-1, PORT-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
-| GIT-1A Live GitHub check | P1 | Pending environment | GIT-1, OPS-2 | Install a read-only GitHub App on a sandbox repo. Verify consent, private file import, revocation and correct upstream comparison with no outbound write. |
-| GIT-2 Publishing | P1 | Comparison implemented | GIT-1A, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
+| GIT-1 Repository import | P1 | Production sandbox | ACL-1, ENC-1, PORT-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
+| GIT-1A Live GitHub check | P1 | Production sandbox | GIT-1, OPS-2 | Install a read-only GitHub App on a sandbox repo. Verify consent, private file import, revocation and correct upstream comparison with no outbound write. |
+| GIT-2 Publishing | P1 | Production sandbox | GIT-1A, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
 | AI-1 Shared suggestions | P1 | Verified locally | HIST-2, MP-1, TALK-1, ENC-1 | Separate the assistant from the requester, share proposals, limit input to the selection and apply only explicitly approved text. |
 | AI-1A Provider | P1 | Verified with fixtures | ENC-3 | Require an operator-configured HTTPS adapter. Constrain payload, output size, task, time and redirects. No default provider or document upload. |
 | AI-1B Review | P1 | Verified locally | TALK-1, ENC-1 | Persist encrypted proposals, serialize decisions, attribute the reviewer, disallow generic resolution and deny unauthorized access. |
 | AI-1C Editor | P1 | Verified locally | AI-1A, AI-1B | Show disclosure, original, proposal and actor in Comments. Preserve surrounding edits. Refuse stale selections and repeated approval. |
-| AI-2 Live assistant | P1 | Pending environment | AI-1, OPS-2 | Validate the adapter and retention controls in an approved workspace. Confirm user consent, disablement and provider cost limits. |
-| AI-3 Live agent presence | P1 | Open | AI-1, MP-2 | Give active tasks a separate authenticated identity and selection. Remove presence on cancellation or completion. Do not grant model write access. |
+| AI-2 Live assistant | P1 | Rules pilot live | AI-1, OPS-2 | Validate the adapter and retention controls in an approved workspace. Confirm user consent, disablement and provider cost limits. |
+| AI-3 Live agent presence | P1 | Verified | AI-1, MP-2 | Give active tasks a separate authenticated identity and selection. Remove presence on cancellation or completion. Do not grant model write access. |
 | ACT-1 Activity | P2 | Verified locally | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
-| GUEST-1 Guest access | P2 | Open | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
+| GUEST-1 Guest access | P2 | Production verified | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
 
 ## Shared interfaces and decisions
 
@@ -107,7 +114,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 1. Complete the [offline encryption upgrade](DEPLOYMENT.md#offline-encryption-upgrade) for existing installations. Stop older app and room writers. Confirm encrypted host storage and backups, key custody, retention settings and a restored backup.
 2. Run the [release verification suite](DEVELOPMENT.md#verification). Use the same revision on both services. Monitor the room service’s `/healthz` endpoint and alert on save failures, readiness failures and restarts.
 3. Verify OAuth callbacks and email delivery with approved test identities. Repeat multiplayer checks after a cold start and a controlled staging restart.
-4. Optional GitHub import stays hidden until configured. Repository writes, explicit review and publication require a separate publishing workflow. AI suggestions require an approved provider, workspace allowlist, provider quotas and a retention policy. Guest access needs a document-only permission path across UI, actions and rooms.
+4. Restrict GitHub and copyediting to approved workspaces. Use separate reader and publisher authorizations and test revocation. Guest invitations grant access to a single saved document.
 
 ## Progress and blockers
 
