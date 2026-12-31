@@ -11,6 +11,14 @@ const OAUTH_SESSION_VERIFIER_PARAM = "neon_auth_session_verifier";
  * new visitor can create an account with our custom UI.
  */
 export async function proxy(request: NextRequest) {
+  // Neon uses the provider's Referer as Origin on a GET without an Origin.
+  // Let the handler check the session and consume the state cookie itself.
+  // A middleware login redirect would expose the single-use GitHub code.
+  if (request.nextUrl.pathname === "/api/github/callback") {
+    const headers = new Headers(request.headers);
+    headers.set("origin", request.nextUrl.origin);
+    return NextResponse.next({ request: { headers } });
+  }
   // A legacy credential must not be copied into a sign-in callback URL.
   // This GET only replaces the URL with a pending cookie. /app/join requires
   // authentication and a separate explicit confirmation.
@@ -39,7 +47,10 @@ export async function proxy(request: NextRequest) {
   // return may carry Google or GitHub as its Referer. Neon uses that value for
   // its trusted-origin check both during the verifier exchange and during the
   // following server session lookup. Always provide the canonical app origin.
-  const authRequest = requestWithApplicationOrigin(request);
+  // Preserve the browser's actual Origin on credential-changing requests.
+  const authRequest = request.method === "GET" || request.method === "HEAD"
+    ? requestWithApplicationOrigin(request)
+    : request;
 
   const response = await getAuth().middleware({ loginUrl: loginUrl.toString() })(
     authRequest,
@@ -86,5 +97,5 @@ function removeVerifierFromFailedCallbackRedirect(
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/api/auth/:path*"],
+  matcher: ["/app/:path*", "/api/auth/:path*", "/api/github/callback"],
 };
