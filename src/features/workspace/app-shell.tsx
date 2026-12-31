@@ -65,6 +65,7 @@ import { InviteDialog } from "@/features/workspace/invite-dialog";
 import { ShortcutsHelpDialog } from "@/features/command-palette/shortcuts-help-dialog";
 import { FocusModeProvider, useFocusMode } from "@/features/workspace/ui-state";
 import { createDocumentAction } from "@/features/documents/actions";
+import { ImportMarkdown } from "@/features/documents/import-markdown";
 import { formatShortcut } from "@/lib/shortcuts/registry";
 import { useGlobalShortcuts } from "@/lib/shortcuts/use-shortcuts";
 
@@ -398,13 +399,16 @@ function WorkspaceSwitcher({
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
-        {onInvite ? (
+        {canEdit(activeWorkspace.role) ? (
           <DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onInvite}>
-              <UserPlusIcon />
-              Invite people
-            </DropdownMenuItem>
+            <ImportMarkdown workspaceId={activeWorkspace.id} />
+            {onInvite ? (
+              <DropdownMenuItem onClick={onInvite}>
+                <UserPlusIcon />
+                Invite people
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuGroup>
         ) : null}
       </DropdownMenuContent>
