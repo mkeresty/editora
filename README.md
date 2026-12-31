@@ -6,6 +6,8 @@ Editora is a shared Markdown workspace for technical teams. The [Editorial.sh la
 
 - Invite editors or viewers, switch workspaces, organize documents in collections and search titles and content from the keyboard.
 - Co-edit with live selections and presence. Reconnect after going offline and check when a change has reached PostgreSQL.
+- If a tab closes after **Draft on device** appears, reopen the original document in the same browser and account. Select **Review local draft** to copy the Markdown, restore a separate workspace document (up to 512 KiB), or discard it. Device drafts expire after seven days. Keep unsaved tabs open until a save completes whenever possible.
+- Choose **Forgot password?** on the sign-in page to request a reset code.
 - Work in rich text or Markdown source. Import a UTF-8 `.md` or `.markdown` file up to 512 KiB and export Markdown.
 - Open **Comments** and type to discuss the whole document. To discuss a paragraph, click inside it and choose **Comments → Current paragraph**. For a specific passage, highlight the text and choose **Add comment**.
 - Choose **@ Mention** in a comment or reply to notify one teammate. The bell beside your profile opens this workspace’s mentions. An unread dot signals new messages. Opening a mention takes you to its thread.
@@ -15,7 +17,7 @@ Editora is a shared Markdown workspace for technical teams. The [Editorial.sh la
 
 Hosted content uses server-managed authenticated encryption at rest and TLS in transit. Authorized users and the application can read the content. Database identifiers, relationships, roles, times and workflow flags remain queryable. A copied document link requires membership.
 
-An optional read-only GitHub App lets workspace owners import and compare an existing Markdown file. A second App permits an explicitly reviewed direct commit to that file. Autosave writes only to Editora. GitHub sign-in alone grants no repository rights. See the [GitHub setup](DEPLOYMENT.md#optional-github-app) for scope and revocation.
+An optional read-only GitHub App lets workspace owners import and compare an existing Markdown file. A second App permits an explicitly reviewed direct commit to that file. Autosave writes only to Editora. Only the saved Markdown body goes into the linked file. Image references stay in the Markdown. Attachments, separate titles, comments, workspace settings and live editing data stay out of the commit. GitHub sign-in alone grants no repository rights. [Sync options](GITHUB-SYNC.md) describes proposed automation. See the [GitHub setup](DEPLOYMENT.md#optional-github-app) for scope and revocation.
 
 The optional copyeditor shares its selection and active status with document peers. The built-in adapter applies English proofreading rules. A reviewer decides whether to apply each suggestion.
 

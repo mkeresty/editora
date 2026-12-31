@@ -97,7 +97,7 @@ export function SignInForm() {
             <Separator />
           </div>
         </div>
-        <form id="sign-in-form" onSubmit={handleSubmit}>
+        <form method="post" id="sign-in-form" onSubmit={handleSubmit}>
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="email">Email</FieldLabel>
@@ -112,7 +112,15 @@ export function SignInForm() {
               />
             </Field>
             <Field data-invalid={error ? true : undefined}>
-              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="password">Password</FieldLabel>
+                <Link
+                  href={getAuthPageHref("/reset-password", searchParams.get("next"))}
+                  className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <Input
                 id="password"
                 name="password"

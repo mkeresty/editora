@@ -99,7 +99,7 @@ export function SignUpForm() {
             <Separator />
           </div>
         </div>
-        <form id="sign-up-form" onSubmit={handleSubmit}>
+        <form method="post" id="sign-up-form" onSubmit={handleSubmit}>
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="name">Name</FieldLabel>

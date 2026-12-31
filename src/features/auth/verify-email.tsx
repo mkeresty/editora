@@ -80,6 +80,7 @@ export function VerifyEmail({ email, conflict }: { email: string; conflict: bool
         <FieldGroup>
           {sent && (
             <form
+              method="post"
               onSubmit={(event) => {
                 event.preventDefault();
                 void run("verify", String(new FormData(event.currentTarget).get("code") ?? ""));

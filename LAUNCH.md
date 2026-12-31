@@ -38,7 +38,7 @@ The remaining gates are listed below. Historical audit and initial verification 
 | AI-2 | Rules-based proofreading passed on production, with disclosure and review. | Verify retention, rate and cost limits before enabling a third-party model. |
 
 
-**Operational limits.** Keep unsaved tabs open. Pending edits are held in memory until a durable acknowledgement. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
+**Operational limits.** Keep unsaved tabs open. The live session keeps pending changes in memory. Browser recovery is best effort and requires the same account, browser storage and edit access within seven days. Clearing site data or rotating the content key can make drafts unrecoverable. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
 
 ### Verification evidence
 
@@ -97,6 +97,13 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | AI-3 Live agent presence | P1 | Verified | AI-1, MP-2 | Give active tasks a separate authenticated identity and selection. Remove presence on cancellation or completion. Do not grant model write access. |
 | ACT-1 Activity | P2 | Verified locally | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
 | GUEST-1 Guest access | P2 | Production verified | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
+| REC-1 Device recovery | P0 | Local browser passed | ENC-1, MP-1 | Two offline tabs write independent encrypted drafts. Close one and reconnect the other. Restore a copy after reload without replacing peer changes. |
+| LOAD-1 Process recovery | P0 | Local drill passed | MP-2 | [48 clients and two restarts](ROOM-LOAD.md) retain 1,000 edits, block viewer writes and match encrypted storage. Hosted capacity remains unmeasured. |
+| OPS-3 Monitoring | P0 | On demand | OPS-2 | [Live probe](MONITORING.md) checks HSTS, sign-in, anonymous denial and room readiness. Simulated outage fails after retries. Confirm delivery to an operator before closing. |
+| AUTH-2 Password recovery | P0 | Fixture passed | AUTH-1 | Check invalid and valid codes and return to the original sign-in destination. Verify delivery in a real inbox. |
+| START-1 Onboarding | P1 | Local browser passed | WS-1 | Show role-aware create and import actions, sharing and comments on empty workspaces. Test narrow screens and permission changes. |
+
+[GitHub auto-sync research and proposed tickets](GITHUB-SYNC.md) cover background commits, reviewed pulls and optional PRs. Manual publication remains the active policy.
 
 ## Shared interfaces and decisions
 

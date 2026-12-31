@@ -32,6 +32,7 @@ if (process.env.FIXTURE_CERT && process.env.FIXTURE_KEY && process.env.FIXTURE_T
 }
 
 const sessions = new Map();
+const resetRequests = new Set();
 const cookie = "__Secure-neon-auth.session_token";
 createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
@@ -98,6 +99,21 @@ createServer(async (request, response) => {
     identity.user.emailVerified = true;
     delete identity.verificationRequested;
     return send({ status: true, user: identity.user });
+  }
+  if (path === "/auth/forget-password/email-otp" && request.method === "POST") {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { email } = JSON.parse(body);
+    if (email.endsWith("@example.com")) resetRequests.add(email);
+    return send({ success: true });
+  }
+  if (path === "/auth/email-otp/reset-password" && request.method === "POST") {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { email, otp, password } = JSON.parse(body);
+    if (otp !== "654321" || password.length < 8 || !resetRequests.delete(email))
+      return send({ message: "Invalid code" }, 400);
+    return send({ success: true });
   }
   if (path === "/auth/sign-out" && request.method === "POST") {
     sessions.delete(token);
