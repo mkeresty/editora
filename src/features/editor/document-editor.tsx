@@ -50,6 +50,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { HistoryDialog } from "@/features/history/history-dialog";
 import { saveDocumentAction } from "@/features/documents/actions";
 import { useFocusMode } from "@/features/workspace/ui-state";
 import {
@@ -404,6 +405,22 @@ function ReadyEditor({
 
   useEffect(() => () => cancelAnimationFrame(scrollRaf.current), []);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyMarkdown = useEditorState({
+    editor,
+    selector: ({ editor: active }) => historyOpen ? active?.getMarkdown() : null,
+  });
+  const canRestore = Boolean(
+    editor && canEdit && !isSourceMode && viewMode === "write" &&
+    status === "saved" && (!collaborative || collab.status === "live"),
+  );
+  // Confirmation involves a server round trip. Recheck current permissions,
+  // title, transport and the editor itself before applying to the live room.
+  const restoreGuard = useRef({ title, canRestore });
+  useLayoutEffect(() => {
+    restoreGuard.current = { title, canRestore };
+  }, [title, canRestore]);
+
   const lastActivity = savedAt ?? initialDocument.updatedAt;
   const readingTime = useEditorState({
     editor,
@@ -707,6 +724,22 @@ function ReadyEditor({
           >
             <DownloadIcon />
           </Button>
+          <HistoryDialog
+            documentId={initialDocument.id}
+            canEdit={canEdit}
+            canRestore={canRestore}
+            onOpenChange={setHistoryOpen}
+            current={{ title, contentMd: isSourceMode ? markdownDraft : historyMarkdown ?? "" }}
+            onRestore={(version, expected) => {
+              if (!editor || editor.isDestroyed || !editor.isEditable || saves.dirty ||
+                  !restoreGuard.current.canRestore || restoreGuard.current.title !== expected.title ||
+                  editor.getMarkdown() !== expected.contentMd) return false;
+              if (!editor.commands.setContent(version.contentMd, { contentType: "markdown" })) return false;
+              if (version.title !== expected.title) markDirtyTitle(version.title);
+              void saves.flush();
+              return true;
+            }}
+          />
           <Button
             variant="outline"
             size="sm"
