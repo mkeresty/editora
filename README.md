@@ -8,11 +8,12 @@ Editora is a shared Markdown workspace for technical teams. The [Editorial.sh la
 - Co-edit with live selections and presence. Reconnect after going offline and check when a change has reached PostgreSQL.
 - Work in rich text or Markdown source. Import a UTF-8 `.md` or `.markdown` file up to 512 KiB and export Markdown.
 - Discuss selected text, reply, resolve threads and mention a teammate. Review mentions and recent workspace activity.
+- Request a copyedit for selected text and review the proposal together in Comments when the [optional adapter](DEPLOYMENT.md#optional-copyediting-adapter) is enabled.
 - Save checkpoints, review attributed diffs and restore a version through the live editor.
 
 Hosted content uses server-managed authenticated encryption at rest and TLS in transit. Authorized users and the application can read the content. Database identifiers, relationships, roles, times and workflow flags remain queryable. A copied document link requires membership.
 
-An optional GitHub App lets owners import a repository file and compare it again later. Outbound publishing, agent proposals and document-only guest access are tracked separately. GitHub sign-in authenticates an account. It grants no repository publishing rights.
+An optional GitHub App lets owners import a repository file and compare it again later. Outbound publishing, live agent presence and document-only guest access are tracked separately. GitHub sign-in authenticates an account. It grants no repository publishing rights.
 
 ## Run locally
 

@@ -20,7 +20,7 @@ The database schema is in `src/db/schema.ts`. Keep encrypted columns in the inve
 
 ## Verification
 
-Use a dedicated, disposable loopback database. Browser tests create synthetic records with an ephemeral key. Keep regular development data in a separate database. Stop any Next.js dev process using this checkout before running Playwright. Stop any other service on ports 1999, 3100 and 3198.
+Use a dedicated, disposable loopback database. Browser tests create synthetic records with an ephemeral key. Keep regular development data in a separate database. Stop any Next.js dev process using this checkout before running Playwright. Install OpenSSL 1.1.1 or newer for the temporary adapter certificate. Stop any other service on ports 1999, 3100, 3198 and 3199.
 
 ```bash
 docker compose exec db createdb -U postgres editora_test   # once
@@ -39,7 +39,7 @@ E2E_PRODUCTION=1 bun run test:e2e --workers=1
 
 - `bun run test` always covers pure logic and real WebSocket clients. Setting `TEST_DATABASE_URL` enables the PostgreSQL suites, including authorization races, encryption, offline migration, history and activity.
 - For fast iteration, `bun run test:e2e` without the production flag starts Next.js in development mode. CI exercises the built application with one browser worker.
-- Playwright starts a loopback Neon Auth HTTP fixture, Next.js and the room server. It exercises the real session proxy and authenticated actions. It does not exercise hosted OAuth, provider email delivery, production TLS termination or provider backups.
+- Playwright starts a loopback Neon Auth HTTP fixture, an HTTPS copyediting fixture, Next.js and the room server. The temporary certificate is trusted only by the test app. The adapter accepts a fixed synthetic selection and rejects extra context. It exercises the real session proxy and authenticated actions. It does not exercise hosted OAuth, provider email delivery, production TLS termination or provider backups.
 - `E2E_EXTERNAL_SERVER=1` targets an already-running local stack and skips fixture-only setup. `E2E_HOSTED_AUTH=1` opts into configured hosted auth and can create external test accounts. Use only with a dedicated authorized sandbox. Neither flag belongs in the default CI job.
 - The suite covers simultaneous edits, a viewer socket, reconnect, access changes, source and title conflicts, history restore, mobile controls, search, mentions and import. Any user-facing data in local test traces is synthetic. Avoid capturing traces with live accounts.
 
