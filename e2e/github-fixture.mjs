@@ -24,6 +24,7 @@ let blob = "b".repeat(40);
 let content = "# Original";
 const tree = "c".repeat(40);
 const syncTree = "9".repeat(40);
+const reviewTree = "ae".repeat(20);
 function syncFile(path, text) {
   const sha = createHash("sha1")
     .update("blob " + Buffer.byteLength(text) + "\0")
@@ -36,6 +37,11 @@ const initialSyncFiles = () => [
   syncFile("setup.md", "# Setup"),
 ];
 let synced = initialSyncFiles();
+// Keep every revision addressable by SHA, including the last shared version
+// after a separate contributor changes the branch.
+const initialReview = () => syncFile("plan.md", "Meet in Kyoto on Sunday.");
+let review = initialReview();
+let reviewHistory = [review];
 const directTree = "0".repeat(40);
 const initialDirectFile = () => syncFile("solo.md", "# Personal note");
 let directFile = initialDirectFile();
@@ -80,6 +86,8 @@ globalThis.fetch = async function (input, options) {
     // Separate browser projects share one Next server during --browser=all.
     if (!publisher) {
       synced = initialSyncFiles();
+      review = initialReview();
+      reviewHistory = [review];
       directFile = initialDirectFile();
     }
     return Response.json({
@@ -134,6 +142,7 @@ globalThis.fetch = async function (input, options) {
           truncated: false,
           tree: [
             { type: "tree", path: "direct", mode: "040000", sha: directTree },
+            { type: "tree", path: "review", mode: "040000", sha: reviewTree },
             { type: "tree", path: "mirror", mode: "040000", sha: syncTree },
             { type: "tree", path: "docs", mode: "040000", sha: docsTree },
             ...(createdContent
@@ -162,17 +171,20 @@ globalThis.fetch = async function (input, options) {
             },
           ],
         });
+      case "/repos/" + repo + "/git/trees/" + reviewTree:
       case "/repos/" + repo + "/git/trees/" + syncTree:
         return Response.json({
-          sha: syncTree,
+          sha: url.pathname.endsWith(reviewTree) ? reviewTree : syncTree,
           truncated: false,
-          tree: synced.map(({ path, sha, text }) => ({
-            path,
-            sha,
-            type: "blob",
-            mode: "100644",
-            size: Buffer.byteLength(text),
-          })),
+          tree: (url.pathname.endsWith(reviewTree) ? [review] : synced).map(
+            ({ path, sha, text }) => ({
+              path,
+              sha,
+              type: "blob",
+              mode: "100644",
+              size: Buffer.byteLength(text),
+            }),
+          ),
         });
       case "/repos/" + repo + "/git/trees/" + docsTree:
         return Response.json({
@@ -217,7 +229,7 @@ globalThis.fetch = async function (input, options) {
           content: Buffer.from(content).toString("base64"),
         });
     }
-    const doc = [...docs, ...synced, directFile].find(
+    const doc = [...docs, ...synced, ...reviewHistory, directFile].find(
       (entry) => url.pathname === "/repos/" + repo + "/git/blobs/" + entry.sha,
     );
     if (doc)
@@ -253,6 +265,34 @@ globalThis.fetch = async function (input, options) {
   const inputData = variables.input;
   const changes = inputData?.fileChanges;
   const addition = changes?.additions?.[0];
+  if (addition?.path === "review/plan.md") {
+    const sync = query.trim().startsWith("mutation SyncMarkdown");
+    if (
+      (!sync &&
+        (!query.trim().startsWith("mutation PublishMarkdown") ||
+          variables.path !== addition.path)) ||
+      inputData.branch.id !== "branch" ||
+      inputData.expectedHeadOid !== head ||
+      changes.deletions ||
+      changes.additions.length !== 1
+    )
+      return reject();
+    review = syncFile(
+      review.path,
+      Buffer.from(addition.contents, "base64").toString(),
+    );
+    reviewHistory.push(review);
+    head = createHash("sha1")
+      .update(head + review.sha)
+      .digest("hex");
+    return Response.json({
+      data: {
+        createCommitOnBranch: {
+          commit: { oid: head, file: { oid: review.sha } },
+        },
+      },
+    });
+  }
   if (query.trim().startsWith("mutation SyncMarkdown")) {
     if (
       inputData.branch.id !== "branch" ||

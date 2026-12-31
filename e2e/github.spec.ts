@@ -620,3 +620,135 @@ test("GitHub only saves without a hosted copy and preserves conflicting drafts i
     await sql.end();
   }
 });
+
+test("folder sync merges independent edits and resolves overlapping edits in an open room", async ({
+  page,
+  request,
+}) => {
+  await githubFixture(page);
+  await signUp(page, "Review owner");
+  await page.getByRole("link", { name: "Import from GitHub" }).click();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Connect GitHub").click();
+  await button("Connect publisher").click();
+  await expect(page.getByText(/Publisher connected\./)).toBeVisible();
+  await button("Connect folder").click();
+  await page.getByLabel("Collection name").fill("Travel");
+  await page.getByLabel("GitHub repository").fill("fixtures/handbook");
+  await page.getByLabel("Directory path").fill("review");
+  await button("Connect and browse").click();
+  await page
+    .getByRole("checkbox", { name: "Allow automatic two-way sync" })
+    .check();
+  await button("Authorize automatic sync").click();
+  await expect(button("Stop sync")).toBeVisible();
+
+  const github = new URL(page.url());
+  const path = "review/plan.md";
+  const link = page.getByRole("link", { name: path, exact: true });
+  const tick = async () => {
+    const response = await request.post("/api/collab/github-sync", {
+      headers: { "x-collab-secret": process.env.EDITORIAL_TEST_ROOM_SECRET! },
+    });
+    expect(response.ok()).toBe(true);
+  };
+  // The GitHub-only transport acts like a second contributor pushing directly
+  // to the repository. It never writes the workspace note or its sync state.
+  async function direct(
+    action: "read" | "save",
+    sha?: string,
+    markdown?: string,
+  ) {
+    const response = await page.request.post("/app/github/direct/file", {
+      headers: { Origin: github.origin },
+      data: {
+        action,
+        sha,
+        markdown,
+        path,
+        repository: "fixtures/handbook",
+        workspaceId: github.searchParams.get("workspaceId"),
+        branch: "main",
+      },
+    });
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+  async function push(markdown: string) {
+    const { sha } = await direct("read");
+    await direct("save", sha, markdown);
+  }
+  async function expectPublished(text: string) {
+    await expect(async () => {
+      await tick();
+      expect((await direct("read")).markdown.trimEnd()).toBe(text);
+    }).toPass({ intervals: [500, 1500, 3000], timeout: 25000 });
+  }
+  await expect(async () => {
+    await tick();
+    await page.reload();
+    await expect(link).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20000 });
+
+  const room = await page.context().newPage();
+  try {
+    await room.goto((await link.getAttribute("href"))!);
+    const editor = room.locator(".tiptap-prose");
+    await expect(editor).toHaveText("Meet in Kyoto on Sunday.");
+    await expect(editor).toBeEditable();
+    const edit = async (text: string) => {
+      await editor.fill(text);
+      await expect(room.getByText(/Saved \d/)).toBeVisible();
+    };
+
+    await edit("Meet in Osaka on Sunday.");
+    await push("Meet in Kyoto on Monday.");
+    await expectPublished("Meet in Osaka on Monday.");
+    await expect(editor).toHaveText("Meet in Osaka on Monday.");
+
+    await edit("Meet in Tokyo on Monday.");
+    await push("Meet in Kobe on Monday.");
+    await expect(async () => {
+      await tick();
+      await page.reload();
+      await expect(button("Review conflict")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20000 });
+    await expect(editor).toHaveText("Meet in Tokyo on Monday.");
+    expect((await direct("read")).markdown).toBe("Meet in Kobe on Monday.");
+    await button("Review conflict").click();
+    const draft = page.getByLabel("Resolved Markdown", { exact: true });
+    await expect(draft).toHaveValue(/Meet in Tokyo on Monday\./);
+    await button("Use GitHub").click();
+    await expect(draft).toHaveValue("Meet in Kobe on Monday.");
+    await button("Use Editora").click();
+    await expect(draft).toHaveValue(/Meet in Tokyo on Monday\./);
+    // A newer push invalidates the review, even when the owner has already
+    // edited their proposed resolution. Reload must preserve that draft.
+    const proposal = "Meet in Tokyo on Monday. Then take the train to Kobe.";
+    await draft.fill(proposal);
+    await push("Meet in Nara on Monday.");
+    await button("Apply resolution").click();
+    const review = page.getByRole("region", { name: /Resolve conflict/ });
+    await expect(review.getByRole("alert")).toBeVisible();
+    await expect(editor).toHaveText("Meet in Tokyo on Monday.");
+    expect((await direct("read")).markdown).toBe("Meet in Nara on Monday.");
+    await button("Reload versions").click();
+    await expect(
+      page.getByRole("region", { name: "GitHub version" }),
+    ).toContainText("Meet in Nara on Monday.");
+    await expect(draft).toHaveValue(proposal);
+    const merged = "Meet in Tokyo on Monday. Then take the train to Nara.";
+    await draft.fill(merged);
+    await button("Apply resolution").click();
+    await expect(editor).toHaveText(merged);
+    await expectPublished(merged);
+    await page.reload();
+    await expect(button("Review conflict")).toHaveCount(0);
+    await expect(page.getByText(/Automatic sync · active/)).toBeVisible();
+    await button("Stop sync").click();
+    await expect(button("Stop sync")).toHaveCount(0);
+  } finally {
+    await room.close();
+  }
+});
