@@ -4,7 +4,8 @@ import { runMigrations } from "../src/db/migrate";
 try {
   await runMigrations();
   console.log("Migrations applied successfully.");
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+} catch {
+  // Driver errors can include connection strings, queries and parameter data.
+  console.error("Migration failed. Check database access and migration state.");
   process.exit(1);
 }

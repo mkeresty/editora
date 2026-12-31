@@ -32,7 +32,12 @@ export function getAuth(): NeonAuth {
       secret: cookieSecret,
       ...(cookieDomain ? { domain: cookieDomain } : {}),
     },
+    // Do not forward upstream error objects or provider request metadata.
     logLevel: "warn",
+    logger: {
+      warn: () => console.warn("Authentication provider warning"),
+      error: () => console.error("Authentication provider error"),
+    },
   });
   return auth;
 }

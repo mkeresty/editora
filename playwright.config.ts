@@ -4,6 +4,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const external = process.env.E2E_EXTERNAL_SERVER === "1";
 const hosted = process.env.E2E_HOSTED_AUTH === "1";
+// Traces and failure snapshots include cookies, request bodies and the DOM.
+// Keep them only for local runs with the disposable test service.
+const privateRun = external || hosted || Boolean(process.env.CI);
+if (privateRun) process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 const database = process.env.TEST_DATABASE_URL;
 const secret = randomUUID();
 // Workers and the local Next.js process use the same disposable data key.
@@ -27,9 +31,10 @@ export default defineConfig({
   timeout: 60_000,
   retries: 0,
   workers: 2,
+  preserveOutput: privateRun ? "never" : "failures-only",
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: "retain-on-failure",
+    trace: privateRun ? "off" : "retain-on-failure",
   },
   webServer: external
     ? undefined

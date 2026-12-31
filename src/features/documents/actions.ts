@@ -38,8 +38,8 @@ export async function createDocumentAction(
     const created = await createDocument({ userId, workspaceId, folderId });
     revalidateApp();
     return { ok: true, documentId: created.id };
-  } catch (error) {
-    console.error("createDocumentAction failed:", error);
+  } catch {
+    console.error("createDocumentAction failed");
     return { ok: false, error: "Could not create the document" };
   }
 }
@@ -50,8 +50,8 @@ export async function createFolderAction(workspaceId: string, name: string): Pro
     await createFolder({ userId, workspaceId, name });
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("createFolderAction failed:", error);
+  } catch {
+    console.error("createFolderAction failed");
     return { ok: false, error: "Could not create the folder" };
   }
 }
@@ -72,8 +72,8 @@ export async function deleteDocumentAction(documentId: string): Promise<ActionRe
     await deleteDocumentForUser(userId, documentId);
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("deleteDocumentAction failed:", error);
+  } catch {
+    console.error("deleteDocumentAction failed");
     return { ok: false, error: "Could not delete the document" };
   }
 }
@@ -86,8 +86,8 @@ export async function duplicateDocumentAction(
     await duplicateDocument(userId, documentId);
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("duplicateDocumentAction failed:", error);
+  } catch {
+    console.error("duplicateDocumentAction failed");
     return { ok: false, error: "Could not duplicate the document" };
   }
 }
@@ -101,8 +101,8 @@ export async function moveDocumentAction(
     await moveDocumentToFolder({ userId, documentId, folderId });
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("moveDocumentAction failed:", error);
+  } catch {
+    console.error("moveDocumentAction failed");
     return { ok: false, error: "Could not move the document" };
   }
 }
@@ -116,8 +116,8 @@ export async function renameFolderAction(
     await renameFolderForUser({ userId, folderId, name });
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("renameFolderAction failed:", error);
+  } catch {
+    console.error("renameFolderAction failed");
     return { ok: false, error: "Could not rename the folder" };
   }
 }
@@ -128,8 +128,8 @@ export async function deleteFolderAction(folderId: string): Promise<ActionResult
     await deleteFolderForUser(userId, folderId);
     revalidateApp();
     return { ok: true };
-  } catch (error) {
-    console.error("deleteFolderAction failed:", error);
+  } catch {
+    console.error("deleteFolderAction failed");
     return { ok: false, error: "Could not delete the folder" };
   }
 }
@@ -154,8 +154,8 @@ export async function saveDocumentAction(input: {
       ...(input.title !== undefined && { title: input.title, expectedTitle: input.expectedTitle }),
       ...(input.contentMd !== undefined && { contentMd: input.contentMd }),
     });
-  } catch (error) {
-    console.error("saveDocumentAction failed:", error);
+  } catch {
+    console.error("saveDocumentAction failed");
     return { ok: false, error: "Save failed" };
   }
 }

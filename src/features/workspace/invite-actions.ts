@@ -27,8 +27,8 @@ export async function getInviteTokenAction(
     const invite = await getOrCreateWorkspaceInvite(userId, workspaceId, role);
     if (!invite) return { ok: false, error: "Only owners can manage workspace invitations" };
     return { ok: true, token: invite.token };
-  } catch (error) {
-    console.error("getInviteTokenAction failed:", error);
+  } catch {
+    console.error("getInviteTokenAction failed");
     return { ok: false, error: "Could not load the invite link" };
   }
 }
@@ -43,8 +43,8 @@ export async function regenerateInviteTokenAction(
     const invite = await regenerateWorkspaceInvite(userId, workspaceId, role);
     if (!invite) return { ok: false, error: "Only owners can manage workspace invitations" };
     return { ok: true, token: invite.token };
-  } catch (error) {
-    console.error("regenerateInviteTokenAction failed:", error);
+  } catch {
+    console.error("regenerateInviteTokenAction failed");
     return { ok: false, error: "Could not regenerate the invite link" };
   }
 }
@@ -67,8 +67,8 @@ export async function redeemInviteAction(token: string): Promise<RedeemResult> {
       workspaceName: result.workspaceName,
       alreadyMember: result.alreadyMember,
     };
-  } catch (error) {
-    console.error("redeemInviteAction failed:", error);
+  } catch {
+    console.error("redeemInviteAction failed");
     return { ok: false, error: "Could not join the workspace. Try again." };
   }
 }
