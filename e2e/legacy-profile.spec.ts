@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { encryptField } from "../src/db/encryption";
 import { expect, test } from "./fixtures";
 
 test("a legacy workspace requires verified email before linking", async ({
@@ -22,10 +23,18 @@ test("a legacy workspace requires verified email before linking", async ({
   const workspaceId = crypto.randomUUID();
   const documentId = crypto.randomUUID();
   try {
-    await sql`insert into "user" (id, name, email) values (${id}, 'Original user', ${email})`;
-    await sql`insert into workspace (id, name, slug, created_by) values (${workspaceId}, 'Original workspace', ${workspaceId}, ${id})`;
+    await sql`insert into "user" (id, name, email) values (
+      ${id}, ${encryptField("user.name", "Original user")}, ${encryptField("user.email", email)}
+    )`;
+    await sql`insert into workspace (id, name, slug, created_by) values (
+      ${workspaceId}, ${encryptField("workspace.name", "Original workspace")},
+      ${encryptField("workspace.slug", workspaceId)}, ${id}
+    )`;
     await sql`insert into workspace_member (workspace_id, user_id, role) values (${workspaceId}, ${id}, 'owner')`;
-    await sql`insert into document (id, workspace_id, title, created_by, updated_by) values (${documentId}, ${workspaceId}, 'Original draft', ${id}, ${id})`;
+    await sql`insert into document (id, workspace_id, title, content_md, created_by, updated_by) values (
+      ${documentId}, ${workspaceId}, ${encryptField("document.title", "Original draft")},
+      ${encryptField("document.content_md", "Private legacy text")}, ${id}, ${id}
+    )`;
 
     await page.goto("/sign-up");
     await page.getByLabel("Name").fill("Returning user");
@@ -38,6 +47,7 @@ test("a legacy workspace requires verified email before linking", async ({
     await page.goto(`/app/doc/${documentId}`);
     await expect(page).toHaveURL(/\/verify-email$/);
     await expect(page.getByText("Original draft")).toHaveCount(0);
+    await expect(page.getByText("Private legacy text")).toHaveCount(0);
     for (const path of ["/api/collab/ticket", "/api/search"]) {
       const response = await page.request.post(path, {
         data: { documentId, workspaceId, query: "draft" },
@@ -61,6 +71,8 @@ test("a legacy workspace requires verified email before linking", async ({
     await page.getByRole("button", { name: "Verify code" }).click();
     await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByText("Original draft").first()).toBeVisible();
+    await page.goto(`/app/doc/${documentId}`);
+    await expect(page.getByText("Private legacy text").first()).toBeVisible();
     const [linked] =
       await sql`select auth_user_id, email_verified from "user" where id = ${id}`;
     expect(linked.auth_user_id).toBeTruthy();
