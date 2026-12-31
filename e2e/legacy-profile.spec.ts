@@ -109,3 +109,29 @@ test("a new password owner can verify before adding a second sign-in", async ({
     page.getByRole("menuitem", { name: "Verify email" }),
   ).toHaveCount(0);
 });
+
+test("duplicate signup points to the existing sign-in without opening a workspace", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/sign-up/email", (route) =>
+    route.fulfill({
+      status: 422,
+      json: {
+        code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+        message: "User already exists",
+      },
+    }),
+  );
+  await page.goto("/sign-up");
+  await page.getByLabel("Name").fill("Existing account");
+  await page.getByLabel("Email").fill("existing@example.com");
+  await page.getByLabel("Password").fill("supersecret1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.locator("main [role=alert]")).toContainText(
+    "Sign in with the method you originally used",
+  );
+  await expect(
+    page.getByRole("button", { name: "Continue with Google" }),
+  ).toBeEnabled();
+  await expect(page).toHaveURL(/sign-up/);
+});

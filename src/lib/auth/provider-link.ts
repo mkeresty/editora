@@ -18,7 +18,7 @@ export async function primaryStillVerified(id: string, email: string) {
 
 export type MixedLogin = {
   passwordFirst: boolean;
-  passwordUpdatedAt: Date;
+  passwordUpdatedAt: number;
 };
 
 // Neon can attach OAuth to an existing credential under the same user ID.
@@ -27,7 +27,7 @@ export async function mixedLogin(id: string): Promise<MixedLogin | undefined> {
   if (!managedAuth()) return;
   const [row] = await conn<MixedLogin[]>`
     select c."createdAt" <= min(s."createdAt") as "passwordFirst",
-           c."updatedAt" as "passwordUpdatedAt"
+           (extract(epoch from c."updatedAt") * 1000)::double precision as "passwordUpdatedAt"
     from neon_auth.account c
     join neon_auth.account s on s."userId" = c."userId"
       and s."providerId" <> 'credential'
@@ -37,7 +37,7 @@ export async function mixedLogin(id: string): Promise<MixedLogin | undefined> {
   return row;
 }
 
-export async function freshLogin(id: string, updatedAt: Date) {
+export async function freshLogin(id: string, updatedAt: number) {
   const { getAuth } = await import("./server");
   const { data } = await getAuth().getSession({
     query: { disableCookieCache: "true" },
@@ -45,6 +45,6 @@ export async function freshLogin(id: string, updatedAt: Date) {
   return (
     data?.user.id === id &&
     data.user.emailVerified === true &&
-    new Date(data.session.createdAt).getTime() >= updatedAt.getTime()
+    new Date(data.session.createdAt).getTime() >= updatedAt
   );
 }

@@ -25,7 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       provider.primaryStillVerified.mockResolvedValue(true);
     });
 
-    const mixed = { passwordFirst: true, passwordUpdatedAt: new Date() };
+    const mixed = { passwordFirst: true, passwordUpdatedAt: Date.now() };
     function account() {
       const id = crypto.randomUUID();
       return {

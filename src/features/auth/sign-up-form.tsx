@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { authClient } from "@/lib/auth/client";
 import { getAuthPageHref, getSafeCallbackPath } from "@/lib/auth/redirects";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,7 +32,10 @@ export function SignUpForm() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(() => {
     const provider = searchParams.get("oauth");
-    if (!searchParams.has("error") || !["github", "google"].includes(provider ?? "")) {
+    if (
+      !searchParams.has("error") ||
+      !["github", "google"].includes(provider ?? "")
+    ) {
       return null;
     }
     const providerName = provider === "github" ? "GitHub" : "Google";
@@ -51,13 +53,23 @@ export function SignUpForm() {
     const password = String(formData.get("password") ?? "");
 
     try {
-      const { error } = await authClient.signUp.email({
-        name,
-        email,
-        password,
+      // Read the provider response directly. The client adapter can throw on
+      // a 422, which otherwise makes duplicate signup look like a network outage.
+      const response = await fetch("/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
       });
-      if (error) {
-        setError(error.message ?? "Could not create your account.");
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        setError(
+          error.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
+            error.code === "USER_ALREADY_EXISTS"
+            ? "This email already has an account. Sign in with the method you originally used, such as Google."
+            : typeof error.message === "string"
+              ? error.message
+              : "Could not create your account.",
+        );
         return;
       }
       toast.success("Account created. Welcome to Editora.");
