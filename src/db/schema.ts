@@ -166,6 +166,7 @@ export const folder = pgTable(
     parentFolderId: uuid("parent_folder_id"),
     name: protectedText("folder", "name").notNull(),
     githubDirectory: protectedText("folder", "github_directory"),
+    githubSync: protectedText("folder", "github_sync"),
     position: integer("position").notNull().default(0),
     createdBy: text("created_by")
       .notNull()

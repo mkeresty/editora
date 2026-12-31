@@ -129,7 +129,7 @@ export async function linkedDirectoryNotes(
 
 // Import and first publication can compete for the same file, even before
 // a mapping exists to lock. Always lock membership before the destination.
-async function lockDestination(
+export async function lockDestination(
   tx: Transaction,
   userId: string,
   workspaceId: string,
@@ -158,7 +158,7 @@ export async function importRepositoryFile(
   return db.transaction((tx) => importFile(tx, userId, workspaceId, file));
 }
 
-async function importFile(
+export async function importFile(
   tx: Transaction,
   userId: string,
   workspaceId: string,

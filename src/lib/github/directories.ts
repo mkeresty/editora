@@ -84,7 +84,7 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // A directory can have several owners racing to connect it. Serialize
 // changes per workspace before looking for a match in encrypted metadata.
-async function lockOwner(tx: Transaction, userId: string, workspaceId: string) {
+export async function lockOwner(tx: Transaction, userId: string, workspaceId: string) {
   const [member] = await tx
     .select({ id: workspaceMember.id })
     .from(workspaceMember)
@@ -165,7 +165,7 @@ export async function disconnectGithubDirectory(
     if (!(await lockOwner(tx, userId, workspaceId))) return false;
     const [cleared] = await tx
       .update(folder)
-      .set({ githubDirectory: null })
+      .set({ githubDirectory: null, githubSync: null })
       .where(
         and(
           eq(folder.workspaceId, workspaceId),

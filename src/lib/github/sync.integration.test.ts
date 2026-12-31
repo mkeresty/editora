@@ -162,6 +162,27 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       )!;
       expect(created.path).toMatch(/^notes\/[^/]+\.md$/i);
       expect(remote.get(created.path)).toBe("New local body");
+      const retry = await f.docs.createDocument({
+        userId: f.owner,
+        workspaceId: f.workspaceId,
+        folderId: folder.id,
+        title: "Retry",
+      });
+      await edit(retry.id, "First attempt");
+      commit.mockImplementationOnce(async (_token, _source, _head, changes) => {
+        for (const change of changes) remote.set(change.path, change.contentMd);
+        advance();
+        throw new Error("Lost commit response");
+      });
+      expect((await tick()).status).toBe("error");
+      await edit(retry.id, "Subsequent edit");
+      const recovered = await tick();
+      expect(
+        recovered.linked.filter((l) => l.path === "notes/retry.md"),
+      ).toEqual([{ path: "notes/retry.md", documentId: retry.id }]);
+      await tick();
+      expect(remote.get("notes/retry.md")).toBe("Subsequent edit");
+      expect(remote.size).toBe(4);
       const writes = commit.mock.calls.length;
       await tick();
       expect(commit).toHaveBeenCalledTimes(writes);

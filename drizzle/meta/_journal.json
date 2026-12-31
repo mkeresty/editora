@@ -78,6 +78,13 @@
       "when": 1798689958158,
       "tag": "0010_github_directories",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798691120478,
+      "tag": "0011_github_sync",
+      "breakpoints": true
     }
   ]
 }
