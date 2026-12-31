@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { ConflictReview } from "./conflict-review";
 import { GithubLink } from "./github-link";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -14,6 +15,7 @@ export type SyncState = {
   status: string;
   lastRun: string | null;
   conflicts: string[];
+  reviewable?: string[];
   linked?: { path: string; documentId: string }[];
 };
 
@@ -119,21 +121,16 @@ export function SyncStatus({
         {state.status === "error"
           ? "Check GitHub access. To reauthorize, stop sync and connect again."
           : state.status === "conflict"
-            ? "Check the paths below. Missing files are preserved on the other side. For conflicting edits, make both copies identical to resume syncing that file."
+            ? "Sync paused for the paths below. Both copies are preserved. Other files continue syncing."
             : "Sync continues after you end this browser session."}
       </p>
-      {state.conflicts.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h4 className="font-medium">Needs review</h4>
-          <ul className="max-h-48 overflow-auto text-muted-foreground">
-            {state.conflicts.map((path) => (
-              <li key={path} className="wrap-anywhere">
-                {path}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <ConflictReview
+        key={state.folderId}
+        workspaceId={workspaceId}
+        folderId={state.folderId}
+        conflicts={state.conflicts}
+        reviewable={state.reviewable ?? state.linked?.map(({ path }) => path) ?? []}
+      />
       {!!state.linked?.length && (
         <div className="flex max-h-64 flex-col gap-1 overflow-auto">
           <h4 className="font-medium">Linked notes</h4>
