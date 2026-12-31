@@ -2,6 +2,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { createRoomServer } from "../../../server/rooms";
+import { COPYEDIT_STATE, CANCEL_COPYEDIT, COPYEDIT_SYNC } from "./copyedit";
 import { TITLE_CHANGED } from "./events";
 import { captureRoom } from "./room";
 import { createCollabTicket } from "./ticket";
@@ -65,6 +66,60 @@ afterEach(async () => {
 });
 
 describe("Hocuspocus room protocol", () => {
+  it("keeps agent authority separate from writers and restricts cancellation to the requester", async () => {
+    const http = globalThis.fetch;
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ contentMd: "", ydocState: null, revision: "1" }),
+    );
+    await start();
+    const owner = await connect("owner");
+    const writer = await connect("writer");
+    const id = crypto.randomUUID();
+    const pos = Buffer.from(
+      Y.encodeRelativePosition(
+        Y.createRelativePositionFromTypeIndex(
+          owner.provider.document.getXmlFragment("default"),
+          0,
+        ),
+      ),
+    ).toString("base64");
+    const selection = { start: pos, end: pos, quote: "A passage" };
+    const update = async (anchor: typeof selection | null, key = secret) =>
+      (
+        await http(new URL("/copyedit", service.httpURL), {
+          method: "POST",
+          headers: { "x-collab-secret": key },
+          body: JSON.stringify({
+            documentId: name,
+            requester: "owner",
+            id,
+            anchor,
+          }),
+        })
+      ).status;
+    expect(await update(selection, "wrong")).toBe(401);
+    writer.provider.sendStateless(COPYEDIT_STATE + "forged");
+    expect(await update(selection)).toBe(204);
+    expect(await update(selection)).toBe(409);
+    const states = () =>
+      owner.messages.filter((message) => message.startsWith(COPYEDIT_STATE));
+    await waitForSocket(() => expect(states()).toHaveLength(1));
+    expect(states()[0]).toContain('"canCancel":true');
+    writer.provider.sendStateless(CANCEL_COPYEDIT + id);
+    writer.provider.sendStateless(COPYEDIT_SYNC);
+    await waitForSocket(() =>
+      expect(
+        writer.messages.filter((m) => m.includes('"canCancel":false')),
+      ).toHaveLength(2),
+    );
+    owner.provider.sendStateless(CANCEL_COPYEDIT + id);
+    await waitForSocket(() =>
+      expect(states().at(-1)).toBe(COPYEDIT_STATE + "null"),
+    );
+    expect(await update(null)).toBe(409);
+    expect(captureRoom(owner.provider.document).contentMd).toBe("");
+  });
+
   it("never exposes an editable blank room after a failed cold load", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const storage = vi.fn(async () => new Response(null, { status: 503 }));

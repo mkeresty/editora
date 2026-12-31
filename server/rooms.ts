@@ -1,3 +1,4 @@
+import { copyeditLeases } from "./copyedit";
 import { Server, type Connection, type Document } from "@hocuspocus/server";
 
 import { presenceColor } from "../src/features/collaboration/presence";
@@ -46,6 +47,7 @@ export function createRoomServer(options: {
   const { appUrl, secret } = options;
   if (!secret || !appUrl)
     throw new Error("APP_URL and COLLAB_API_SECRET are required");
+  const tasks = copyeditLeases(secret);
   const rooms = new WeakMap<Document, Room>();
   let lastProbe: { until: number; result: Promise<boolean> } | undefined;
 
@@ -124,7 +126,14 @@ export function createRoomServer(options: {
     debounce: options.debounce ?? 900,
     maxDebounce: 5_000,
 
-    async onRequest({ request, response }) {
+    async onRequest(payload) {
+      const { request, response } = payload;
+      if (request.url === "/copyedit") {
+        response
+          .writeHead(await tasks.update(payload), { "cache-control": "no-store" })
+          .end();
+        return Promise.reject();
+      }
       if (request.url !== "/healthz") return;
       const ok = await ready();
       response.writeHead(ok ? 200 : 503, {
@@ -219,6 +228,7 @@ export function createRoomServer(options: {
     },
 
     async onStateless({ connection, document, payload }) {
+      tasks.message(document, connection, payload);
       // Clients can invalidate a view after a successful Server Action.
       // Never relay arbitrary JSON, especially storage acknowledgements.
       if (
@@ -237,6 +247,7 @@ export function createRoomServer(options: {
     async beforeUnloadDocument({ document }) {
       if (rooms.get(document)?.retry)
         throw new Error("Room persistence pending");
+      tasks.clear(document);
     },
 
     async onStoreDocument(payload) {

@@ -24,6 +24,8 @@ if (process.env.FIXTURE_CERT && process.env.FIXTURE_KEY && process.env.FIXTURE_T
       response.writeHead(400).end();
       return;
     }
+    // Keep the task active long enough to inspect it in a second browser.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ replacement: "This is clear" }));
   }).listen(3199, "127.0.0.1");

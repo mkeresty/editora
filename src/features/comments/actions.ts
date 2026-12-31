@@ -15,6 +15,7 @@ import type { CommentAnchor, CommentResult, Thread } from "@/lib/comments/types"
 import { CommentInputError, validateAnchor } from "@/lib/comments/validation";
 import { getDocumentForUser } from "@/lib/documents/server";
 import { copyeditHostFor } from "@/lib/suggestions/access";
+import { startTask } from "@/lib/suggestions/presence";
 import { requestCopyedit } from "@/lib/suggestions/provider";
 
 async function withUser<T = unknown>(
@@ -97,12 +98,16 @@ export async function requestSuggestionAction(
       return { ok: false, error: "Copyediting is unavailable. Refresh the document and try again." };
     }
     // No database lock spans the network request. The insert rechecks ownership.
+    const finish = await startTask(documentId, userId, anchor);
+    if (!finish) return { ok: false, error: "Copyeditor busy or unavailable. Reconnect and try again." };
     let replacement: string;
     try {
       replacement = await requestCopyedit(anchor.quote);
     } catch {
+      await finish();
       return { ok: false, error: "No copyedit was returned. Your text is unchanged." };
     }
+    if (!(await finish())) return { ok: false, error: "Copyedit cancelled or expired. Your text is unchanged." };
     await createSuggestionForOwner(userId, documentId, anchor, replacement);
     return { ok: true };
   });

@@ -46,6 +46,8 @@ import {
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { CANCEL_COPYEDIT } from "@/lib/collaboration/copyedit";
+import { useCopyeditor } from "./use-copyeditor";
 import { COMMENTS_CHANGED } from "@/lib/collaboration/events";
 import {
   MAX_MESSAGE_LENGTH,
@@ -92,6 +94,7 @@ export function Discussions({
   source,
   suggestionHost,
 }: Props) {
+  const copyeditor = useCopyeditor(provider);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<CommentAnchor | null>(null);
   const [target, setTarget] = useState<string>();
@@ -314,6 +317,17 @@ export function Discussions({
 
   return (
     <Sheet open={open} onOpenChange={(next) => changeOpen(next)}>
+      {copyeditor && (
+        <Button
+          variant="outline"
+          size="sm"
+          title={copyeditor.task.anchor.quote}
+          onClick={() => changeOpen(true)}
+        >
+          <SparklesIcon data-icon="inline-start" />
+          AI copyeditor
+        </Button>
+      )}
       <SheetTrigger
         render={
           <Button
@@ -368,6 +382,60 @@ export function Discussions({
         </div>
         <Separator />
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+          {copyeditor && (
+            <section
+              aria-label="Active copyedit"
+              className="flex flex-col gap-2"
+            >
+              <p
+                role="status"
+                className="flex items-center gap-2 text-sm font-medium"
+              >
+                <SparklesIcon className="size-4" /> AI copyeditor is reviewing
+              </p>
+              <Quote text={copyeditor.task.anchor.quote} />
+              <div className="flex flex-wrap gap-2">
+                {!source && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (
+                        !selectCommentAnchor(editor, copyeditor.task.anchor)
+                      ) {
+                        toast.error("The original selection is unavailable.");
+                        return;
+                      }
+                      jump.current = true;
+                      changeOpen(false);
+                    }}
+                  >
+                    Show passage
+                  </Button>
+                )}
+                {copyeditor.canCancel && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      provider?.sendStateless(
+                        CANCEL_COPYEDIT + copyeditor.task.id,
+                      )
+                    }
+                  >
+                    Cancel copyedit
+                  </Button>
+                )}
+              </div>
+              {copyeditor.canCancel && (
+                <p className="text-xs text-muted-foreground">
+                  Cancelling discards the result. The passage has already been
+                  sent.
+                </p>
+              )}
+              <Separator />
+            </section>
+          )}
           {anchor && canEdit && !showResolved ? (
             <section className="flex flex-col gap-3">
               <Quote text={anchor.quote} full={!!suggestionHost} />

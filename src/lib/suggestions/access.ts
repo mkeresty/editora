@@ -1,3 +1,4 @@
+import { taskAvailable } from "./presence";
 import type { WorkspaceRole } from "@/db/schema";
 import { isUuid } from "@/lib/workspaces/access";
 import { suggestionHost } from "./provider";
@@ -13,5 +14,5 @@ export function copyeditHostFor(
   const allowed = process.env.SUGGESTION_WORKSPACE_IDS?.split(",").some(
     (id) => id.trim().toLowerCase() === document.workspaceId.toLowerCase(),
   );
-  return allowed ? suggestionHost() : null;
+  return allowed && taskAvailable() ? suggestionHost() : null;
 }

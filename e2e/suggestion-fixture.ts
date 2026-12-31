@@ -38,6 +38,7 @@ export function suggestionFixture() {
   return {
     fixture: { FIXTURE_CERT: cert, FIXTURE_KEY: key, FIXTURE_TOKEN: token },
     app: {
+      COPYEDIT_ROOM_ORIGIN: "http://127.0.0.1:1999",
       SUGGESTION_TOKEN: token,
       SUGGESTION_URL: "https://127.0.0.1:3199/copyedit",
       SUGGESTION_WORKSPACE_IDS: workspace,

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decideSuggestionAction, requestSuggestionAction } from "./actions";
 
+vi.mock("server-only", () => ({}));
+
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
   profile: vi.fn(),
@@ -36,6 +38,7 @@ const request = () => requestSuggestionAction(documentId, anchor, host);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_COLLAB_HOST", "");
   vi.stubEnv(
     "SUGGESTION_WORKSPACE_IDS",
     crypto.randomUUID() + ", " + workspaceId,
@@ -51,7 +54,10 @@ beforeEach(() => {
   mocks.provider.mockResolvedValue("This is clear");
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe("copyediting consent", () => {
   it("forwards just the chosen text and attributes the proposal to the authenticated profile", async () => {
@@ -125,6 +131,44 @@ describe("copyediting consent", () => {
     mocks.create.mockRejectedValue(new Error("lost membership"));
     expect((await request()).ok).toBe(false);
     expect(mocks.provider).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    undefined,
+    "http://rooms.example.com",
+    "https://invalid.example.com/path",
+    "https://adapter.example.com",
+  ])(
+    "withholds the provider request without a trusted task endpoint (%s)",
+    async (url) => {
+      vi.stubEnv("NEXT_PUBLIC_COLLAB_HOST", "rooms.example.com");
+      vi.stubEnv("COPYEDIT_ROOM_ORIGIN", url);
+      vi.stubEnv("COLLAB_API_SECRET", "test-room-secret");
+      const http = vi.fn();
+      vi.stubGlobal("fetch", http);
+      expect((await request()).ok).toBe(false);
+      expect(http).not.toHaveBeenCalled();
+      expect(mocks.provider).not.toHaveBeenCalled();
+    },
+  );
+
+  it("drops a provider reply when the task was cancelled", async () => {
+    vi.stubEnv("NEXT_PUBLIC_COLLAB_HOST", "rooms.example.com");
+    vi.stubEnv("COPYEDIT_ROOM_ORIGIN", "https://rooms.example.com");
+    vi.stubEnv("COLLAB_API_SECRET", "test-room-secret");
+    const http = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }));
+    vi.stubGlobal("fetch", http);
+    expect((await request()).ok).toBe(false);
+    expect(mocks.provider).toHaveBeenCalledExactlyOnceWith(anchor.quote);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(http).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(http.mock.calls[1][1].body)).toEqual({
+      ...JSON.parse(http.mock.calls[0][1].body),
+      anchor: null,
+    });
   });
 
   it("reviews an existing suggestion without another provider call", async () => {

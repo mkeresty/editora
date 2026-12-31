@@ -66,15 +66,43 @@ for (const stale of [false, true]) {
       ${encryptField("document.content_md", original + "\n\n" + context)}, ${owner.id}, ${owner.id})`;
 
         const path = "/app/doc/" + documentId;
-        await page.goto(path);
+        await Promise.all([page.goto(path), reviewer.goto(path)]);
+        await expect(reviewer.locator(".tiptap-prose")).toBeEditable();
         const sheet = await openSelection(page);
         await expect(sheet).toContainText("127.0.0.1:3199");
-        await sheet.getByRole("button", { name: "Request copyedit" }).click();
+        const request = sheet.getByRole("button", { name: "Request copyedit" });
+        const badge = reviewer.getByRole("button", {
+          name: "AI copyeditor",
+          exact: true,
+        });
+        if (!stale) {
+          await request.click();
+          await expect(badge).toBeVisible();
+          await badge.click();
+          const active = reviewer.getByRole("region", {
+            name: "Active copyedit",
+          });
+          await expect(active).toContainText(original);
+          await expect(active).not.toContainText(context);
+          await expect(active.getByText("Cancel copyedit")).toHaveCount(0);
+          await active.getByText("Show passage").click();
+          await expect
+            .poll(() =>
+              reviewer.evaluate(() => window.getSelection()?.toString()),
+            )
+            .toBe(original);
+          await sheet.getByRole("button", { name: "Cancel copyedit" }).click();
+          await expect(badge).toHaveCount(0);
+          await expect(request).toBeEnabled();
+          await expect(sheet.getByRole("article")).toHaveCount(0);
+        }
+        await request.click();
+        await expect(badge).toBeVisible();
         await expect(sheet.getByRole("article")).toContainText(replacement);
         await expect(page.locator(".tiptap-prose")).toContainText(original);
         await page.keyboard.press("Escape");
 
-        await reviewer.goto(path);
+        await expect(badge).toHaveCount(0);
         const review = await openSelection(reviewer);
         await expect(
           review.getByRole("button", { name: "Request copyedit" }),
