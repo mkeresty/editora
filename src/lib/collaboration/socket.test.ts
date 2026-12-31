@@ -2,6 +2,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { createRoomServer } from "../../../server/rooms";
+import { TITLE_CHANGED } from "./events";
 import { captureRoom } from "./room";
 import { createCollabTicket } from "./ticket";
 
@@ -23,7 +24,7 @@ async function connect(uid: string, canWrite = true) {
   const messages: string[] = [];
   const provider = new HocuspocusProvider({
     name, token, url: service.webSocketURL,
-    onStateless: ({ payload }) => messages.push(JSON.parse(payload).type),
+    onStateless: ({ payload }) => messages.push(payload.startsWith("{") ? JSON.parse(payload).type : payload),
   });
   clients.push(provider);
   provider.setAwarenessField("user", { name: "unverified display name", color: "red" });
@@ -59,11 +60,17 @@ describe("Hocuspocus room protocol", () => {
     expect(captureRoom(writer.provider.document).contentMd).toBe("# Original");
     const peers = () => Array.from(writer.provider.awareness?.getStates().values() ?? []);
     await vi.waitFor(() => expect(peers().some((state) => state.user?.name === "reader")).toBe(true));
+    viewer.provider.sendStateless(TITLE_CHANGED);
+    viewer.provider.sendStateless(JSON.stringify({ type: "saved" }));
     viewer.provider.document.getMap("viewer").set("cannot", "write");
     // An awareness update follows the unauthorized change on the same socket.
     viewer.provider.setAwarenessField("check", true);
     await vi.waitFor(() => expect(peers().some((state) => state.check)).toBe(true));
     expect(writer.provider.document.getMap("viewer").size).toBe(0);
+    expect(writer.messages).toEqual(["saved"]);
+    writer.provider.sendStateless(JSON.stringify({ type: "saved" }));
+    writer.provider.sendStateless(TITLE_CHANGED);
+    await vi.waitFor(() => expect(viewer.messages).toEqual(["saved", TITLE_CHANGED]));
     const fragment = writer.provider.document.getXmlFragment("default");
     const paragraph = new Y.XmlElement("paragraph");
     fragment.push([paragraph]);

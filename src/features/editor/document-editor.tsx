@@ -33,6 +33,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import { TITLE_CHANGED } from "@/lib/collaboration/events";
 
 import {
   DocumentSaves,
@@ -206,6 +208,38 @@ function ReadyEditor({
   const apiStatus = useSyncExternalStore(saves.subscribe, saves.getStatus, saves.getStatus);
   const apiSavedAt = saves.savedAt;
   const [title, setTitle] = useState(() => saves.pending.title ?? initialDocument.title);
+  const router = useRouter();
+  const [serverTitle, setServerTitle] = useState(initialDocument.title);
+  if (serverTitle !== initialDocument.title) {
+    setServerTitle(initialDocument.title);
+    if (!saves.dirty) setTitle(initialDocument.title);
+  }
+  // Only the authorized page load supplies a title. Ignore peer data, and
+  // coalesce overlapping requests so an active room does not flood the app.
+  useEffect(() => {
+    const provider = collab.provider;
+    if (!provider) return;
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    function receive({ payload }: { payload: string }) {
+      if (payload !== TITLE_CHANGED || refresh) return;
+      refresh = setTimeout(() => {
+        refresh = undefined;
+        router.refresh();
+      }, 300);
+    }
+    provider.on("stateless", receive);
+    return () => {
+      clearTimeout(refresh);
+      provider.off("stateless", receive);
+    };
+  }, [collab.provider, router]);
+  useEffect(() => {
+    // In realtime mode the only field in the Server Action queue is title.
+    if (!apiSavedAt || apiStatus !== "saved" || !collab.provider) return;
+    collab.provider.sendStateless(TITLE_CHANGED);
+    router.refresh();
+  }, [apiSavedAt, apiStatus, collab.provider, router]);
+
   const [viewMode, setViewMode] = useState<"write" | "read">(canEdit ? "write" : "read");
   const [restored] = useState(() => canEdit ? interruptedDrafts.get(draftKey) : undefined);
   const [isSourceMode, setIsSourceMode] = useState(Boolean(restored));

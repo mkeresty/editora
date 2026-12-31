@@ -1,6 +1,7 @@
 import { Server, type Document } from "@hocuspocus/server";
 
 import { presenceColor } from "../src/features/collaboration/presence";
+import { COMMENTS_CHANGED, TITLE_CHANGED } from "../src/lib/collaboration/events";
 import { captureRoom, loadRoom, snapshotId } from "../src/lib/collaboration/room";
 import { verifyCollabTicket, type CollabTicketPayload } from "../src/lib/collaboration/ticket";
 import type { RoomWrite } from "../src/lib/collaboration/server";
@@ -108,6 +109,14 @@ export function createRoomServer(options: {
     async connected({ connection }) {
       const room = rooms.get(connection.document);
       if (room) connection.sendStateless(saved(room.durable));
+    },
+
+    async onStateless({ connection, document, payload }) {
+      // Clients can invalidate a view after a successful Server Action.
+      // Never relay arbitrary JSON, especially storage acknowledgements.
+      if (!connection.readOnly && (payload === TITLE_CHANGED || payload === COMMENTS_CHANGED)) {
+        document.broadcastStateless(payload, (peer) => peer !== connection);
+      }
     },
 
     async onChange({ document, context }) {
