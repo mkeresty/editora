@@ -1,5 +1,6 @@
 import { ArrowDownIcon } from "lucide-react";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -36,6 +37,10 @@ export const metadata: Metadata = {
 export default async function LandingPage() {
   const { data: session } = await getAuth().getSession();
   if (session?.user) redirect("/app");
+
+  const requestHeaders = await headers();
+  const allowAnalytics =
+    requestHeaders.get("dnt") !== "1" && requestHeaders.get("sec-gpc") !== "1";
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 sm:px-10">
@@ -94,7 +99,7 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        <EditorPreview />
+        <EditorPreview allowAnalytics={allowAnalytics} />
 
         <section
           id="github"

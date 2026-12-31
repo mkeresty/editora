@@ -23,7 +23,6 @@ import {
   MarkdownSource,
   type MarkdownSourceHandle,
 } from "@/features/editor/markdown-source";
-import { recordDemoEdit } from "@/lib/analytics/homepage";
 import { cn } from "@/lib/utils";
 
 const samples = [
@@ -83,7 +82,7 @@ function loadNotes() {
   return { notes: samples, active: 0 };
 }
 
-export default function DemoEditor() {
+export default function DemoEditor({ onFirstEdit }: { onFirstEdit?: () => void }) {
   const edited = useRef(false);
   const [workspace, setWorkspace] = useState(loadNotes);
   const [revision, setRevision] = useState(0);
@@ -186,7 +185,7 @@ export default function DemoEditor() {
           change={(patch) => {
             if (!edited.current) {
               edited.current = true;
-              recordDemoEdit();
+              onFirstEdit?.();
             }
             update({
               active,

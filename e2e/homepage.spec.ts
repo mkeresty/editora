@@ -129,3 +129,20 @@ test("the toolbar works in a temporary draft without browser storage", async ({
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(editor).toHaveText("Local edit");
 });
+
+for (const header of ["DNT", "Sec-GPC"]) {
+  test(`homepage respects ${header} without a browser JS preference`, async ({ page }) => {
+    await page.setExtraHTTPHeaders({ [header]: "1" });
+    const analytics: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith("/_vercel/insights/") || path === "/api/demo-edit")
+        analytics.push(path);
+    });
+    await page.goto("/");
+    await page.locator(".tiptap-prose").fill("Private draft");
+    await page.getByRole("button", { name: "Markdown", exact: true }).click();
+    await expect(page.getByLabel("Document markdown source")).toHaveValue(/Private draft/);
+    expect(analytics).toEqual([]);
+  });
+}

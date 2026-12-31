@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect } from "react";
 
-import { recordHomepageVisit } from "@/lib/analytics/homepage";
+import { recordDemoEdit, recordHomepageVisit } from "@/lib/analytics/homepage";
 
 // Never start a room, create a guest identity or render a tab's private text on the server.
 const Demo = dynamic(() => import("./demo-editor"), {
@@ -18,11 +18,13 @@ const Demo = dynamic(() => import("./demo-editor"), {
   ),
 });
 
-export function EditorPreview() {
-  useEffect(recordHomepageVisit, []);
+export function EditorPreview({ allowAnalytics }: { allowAnalytics: boolean }) {
+  useEffect(() => {
+    if (allowAnalytics) recordHomepageVisit();
+  }, [allowAnalytics]);
   return (
     <section id="demo" aria-label="Try Editora" className="scroll-mt-5">
-      <Demo />
+      <Demo onFirstEdit={allowAnalytics ? recordDemoEdit : undefined} />
     </section>
   );
 }

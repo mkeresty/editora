@@ -8,9 +8,11 @@ This tracker covers the public beta of [Editora](https://editora.sh). The GitHub
 
 **Product decision · 2026-12-31.** AI proofreading is out of scope permanently. Do not configure a model for copyediting or send selections to an AI service. The existing deterministic spelling and punctuation rules are a separate pilot.
 
-[Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from `main`. The real-time endpoint is `wss://editora-collab.onrender.com`. The current database migration is [0011](drizzle/0011_github_sync.sql).
+[Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from `main`. The real-time endpoint is `wss://editora-collab.onrender.com`. The current database migration is [0012](drizzle/0012_demo_edits.sql).
 
 ### Public beta · 2026-12-31
+
+- The homepage leads with collaborative Markdown and two-way GitHub sync. Its primary action opens the local demo. The [analytics guide](MONITORING.md#beta-analytics) covers homepage traffic, anonymous edit counts and retained activation milestones. A production browser check caught header-only privacy signals reaching the analytics script. Check DNT and GPC at the server boundary as well as in the client.
 
 - Revision `ebaf308` passed both GitHub Actions jobs and the production readiness probe. The signed-out demo passed three production browser checks, including typing and exporting at desktop and mobile widths.
 - Verified live multiplayer, password-first linking after mailbox confirmation, Google-first duplicate signup rejection, and automatic GitHub sync in a sandbox repository. A second independent GitHub account has yet to complete the installation flow.
