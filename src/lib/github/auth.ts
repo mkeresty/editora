@@ -4,7 +4,7 @@ import { assertContentKey, decryptField, encryptField } from "@/db/encryption";
 import { resolveApplicationProfile } from "@/lib/auth/profile";
 import { getAuth } from "@/lib/auth/server";
 import { isUuid } from "@/lib/workspaces/access";
-import { getUserWorkspaces } from "@/lib/workspaces/server";
+import { canImportRepository } from "./source";
 
 const TOKEN = "github_user_access";
 const STATE = "github_oauth_state";
@@ -57,8 +57,7 @@ export async function githubOwner(workspaceId: string) {
   if (!data?.user || !data.session?.id) return { status: 401 } as const;
   const profile = await resolveApplicationProfile(data.user);
   if (!profile.ok) return { status: 403 } as const;
-  const memberships = await getUserWorkspaces(profile.userId);
-  if (!memberships.some((m) => m.id === workspaceId && m.role === "owner"))
+  if (!(await canImportRepository(profile.userId, workspaceId)))
     return { status: 403 } as const;
   return {
     status: 200,

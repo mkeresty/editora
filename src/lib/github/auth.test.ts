@@ -9,7 +9,7 @@ import { clearGithubToken, getGithubToken, githubConfigured } from "./auth";
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
   profile: vi.fn(),
-  memberships: vi.fn(),
+  canImport: vi.fn(),
   store: new Map<string, { value: string; options: { maxAge: number } }>(),
 }));
 vi.mock("@/lib/auth/server", () => ({
@@ -18,8 +18,8 @@ vi.mock("@/lib/auth/server", () => ({
 vi.mock("@/lib/auth/profile", () => ({
   resolveApplicationProfile: mocks.profile,
 }));
-vi.mock("@/lib/workspaces/server", () => ({
-  getUserWorkspaces: mocks.memberships,
+vi.mock("./source", () => ({
+  canImportRepository: mocks.canImport,
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -56,7 +56,10 @@ beforeEach(() => {
     data: { user: { id: "neon-1" }, session: { id: "session-1" } },
   });
   mocks.profile.mockResolvedValue({ ok: true, userId: owner });
-  mocks.memberships.mockResolvedValue([{ id: workspace, role: "owner" }]);
+  mocks.canImport.mockImplementation(
+    async (userId: string, workspaceId: string) =>
+      userId === owner && workspaceId === workspace,
+  );
   exchange.mockImplementation(async () => Response.json(valid));
 });
 
@@ -161,10 +164,9 @@ describe("GitHub App configuration and consent", () => {
     mocks.profile.mockResolvedValueOnce({ ok: false });
     expect((await connect()).status).toBe(403);
     expect((await connect(app, crypto.randomUUID())).status).toBe(403);
-    for (const role of ["member", "viewer"]) {
-      mocks.memberships.mockResolvedValueOnce([{ id: workspace, role }]);
-      expect((await connect()).status).toBe(403);
-    }
+    mocks.canImport.mockResolvedValueOnce(false);
+    expect((await connect()).status).toBe(403);
+    expect(mocks.canImport).toHaveBeenLastCalledWith(owner, workspace);
     expect(mocks.store.size).toBe(0);
     expect(exchange).not.toHaveBeenCalled();
   });
@@ -291,9 +293,7 @@ describe("GitHub authorization rejection", () => {
         });
         break;
       case "role":
-        mocks.memberships.mockResolvedValue([
-          { id: workspace, role: "member" },
-        ]);
+        mocks.canImport.mockResolvedValue(false);
         break;
       case "origin":
         url.hostname = "elsewhere.example";
@@ -345,7 +345,7 @@ describe("GitHub authorization rejection", () => {
     expect(mocks.store.get(tokenCookie)!.options.maxAge).toBe(15);
     expect(await getGithubToken(owner, crypto.randomUUID())).toBeNull();
     expect(await getGithubToken("other", workspace)).toBeNull();
-    mocks.memberships.mockResolvedValueOnce([]);
+    mocks.canImport.mockResolvedValueOnce(false);
     expect(await getGithubToken(owner, workspace)).toBeNull();
     mocks.session.mockResolvedValueOnce({
       data: { user: {}, session: { id: "new-session" } },
