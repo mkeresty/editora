@@ -2,6 +2,7 @@ import { decryptField, encryptField } from "@/db/encryption";
 import { isUuid } from "./access";
 
 const FIELD = "invite_handoff.token";
+export const GUEST_COOKIE = "pending_guest";
 const LIFETIME_SECONDS = 15 * 60;
 const TOKEN = /^[a-zA-Z0-9_-]{22}$/;
 
@@ -20,10 +21,10 @@ export function invitationToken(value: unknown, origin?: string) {
     : null;
 }
 
-export function pendingInviteCookie(token: string | null) {
+export function pendingInviteCookie(token: string | null, guest = false) {
   const value = token
     ? encryptField(
-        FIELD,
+        guest ? "guest_handoff.token" : FIELD,
         JSON.stringify({
           id: crypto.randomUUID(),
           token,
@@ -32,22 +33,23 @@ export function pendingInviteCookie(token: string | null) {
       )
     : "";
   return {
-    name: INVITE_COOKIE,
+    name: guest ? GUEST_COOKIE : INVITE_COOKIE,
     value,
     httpOnly: true,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
-    path: "/app/join",
+    path: guest ? "/guest/accept" : "/app/join",
     maxAge: token ? LIFETIME_SECONDS : 0,
   };
 }
 
 export function readPendingInvite(
   value?: string,
+  guest = false,
 ): { id: string; token: string } | null {
   if (!value || value.length > 512) return null;
   try {
-    const data = JSON.parse(decryptField(FIELD, value));
+    const data = JSON.parse(decryptField(guest ? "guest_handoff.token" : FIELD, value));
     if (
       !isUuid(data.id) ||
       typeof data.expires !== "number" ||

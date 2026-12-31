@@ -29,7 +29,6 @@ import {
   SquareCodeIcon,
   StrikethroughIcon,
   MinusIcon,
-  Share2Icon,
   DownloadIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -54,6 +53,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Discussions } from "@/features/comments/discussions";
+import { ShareDialog } from "@/features/guests/share-dialog";
 import { HistoryDialog } from "@/features/history/history-dialog";
 import { saveDocumentAction } from "@/features/documents/actions";
 import { useFocusMode } from "@/features/workspace/ui-state";
@@ -682,15 +682,6 @@ function ReadyEditor({
     }
   }
 
-  async function share() {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/app/doc/${initialDocument.id}`);
-      toast.success("Link copied. Only workspace members can open it.");
-    } catch {
-      toast.error("Could not copy. Share the address in your browser with workspace members.");
-    }
-  }
-
   // ⌘/Ctrl+S flushes the pending save.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -797,16 +788,7 @@ function ReadyEditor({
               return true;
             }}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            title="Copy a link for workspace members"
-            aria-label="Share"
-            onClick={() => void share()}
-          >
-            <Share2Icon data-icon="inline-start" />
-            <span className="hidden @xl:inline">Share</span>
-          </Button>
+          <ShareDialog documentId={initialDocument.id} owner={initialDocument.role === "owner"} />
           {canEdit ? <ToggleGroup
             value={[viewMode]}
             onValueChange={(values) =>

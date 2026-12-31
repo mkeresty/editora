@@ -345,3 +345,21 @@ export type WorkspaceRole = (typeof workspaceRole.enumValues)[number];
 export type Folder = typeof folder.$inferSelect;
 export type Document = typeof document.$inferSelect;
 export type DocumentVersion = typeof documentVersion.$inferSelect;
+
+/** A one-time invitation becomes an identity-bound read grant on acceptance. */
+export const documentGuest = pgTable(
+  "document_guest",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id").notNull()
+      .references(() => document.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    tokenDigest: text("token_digest").unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("guest_document_user").on(table.documentId, table.userId),
+    uniqueIndex("guest_document_pending").on(table.documentId).where(sql`${table.userId} is null`),
+    check("guest_invitation_or_grant", sql`(${table.userId} is null) <> (${table.tokenDigest} is null)`),
+  ],
+);

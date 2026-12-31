@@ -1,8 +1,8 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/db";
-import { user, workspaceMember } from "@/db/schema";
+import { document, documentGuest, user, workspaceMember } from "@/db/schema";
 import { isInviteRole, isUuid, type InviteRole } from "./access";
 
 const owner = alias(workspaceMember, "owner");
@@ -82,6 +82,14 @@ export async function manageMemberForOwner(
         ? tx.delete(workspaceMember)
         : tx.update(workspaceMember).set({ role: change.role });
     const [changed] = await mutation.where(scope).returning();
+    // Removing a member also ends any earlier guest access within this workspace.
+    if (changed && change.kind === "remove") {
+      await tx.delete(documentGuest).where(and(
+        eq(documentGuest.userId, changed.userId),
+        inArray(documentGuest.documentId, tx.select({ id: document.id }).from(document)
+          .where(eq(document.workspaceId, workspaceId))),
+      ));
+    }
     return Boolean(changed);
   });
 }

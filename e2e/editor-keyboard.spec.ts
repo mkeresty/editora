@@ -21,6 +21,8 @@ test("editing, sharing and export stay accessible on a narrow screen", async ({
 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await share.press("Enter");
+  await page.getByRole("button", { name: "Copy workspace link" }).press("Enter");
+  await page.keyboard.press("Escape");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(page.url());

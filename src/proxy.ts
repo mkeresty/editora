@@ -97,5 +97,5 @@ function removeVerifierFromFailedCallbackRedirect(
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/api/auth/:path*", "/api/github/callback"],
+  matcher: ["/app/:path*", "/guest/accept", "/guest/read/:path*", "/api/auth/:path*", "/api/github/callback"],
 };

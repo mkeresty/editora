@@ -64,6 +64,13 @@
       "when": 1798680971029,
       "tag": "0008_thread_suggestions",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798683814731,
+      "tag": "0009_document_guests",
+      "breakpoints": true
     }
   ]
 }
