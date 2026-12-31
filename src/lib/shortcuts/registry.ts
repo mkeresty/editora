@@ -73,7 +73,7 @@ export const SHORTCUTS = [
   },
   {
     id: "comments",
-    label: "Open comments on selected text",
+    label: "Comment on the document or selected text",
     group: "Editor",
     keys: { mod: true, alt: true, key: "m" },
     allowInInput: true,

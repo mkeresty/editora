@@ -93,9 +93,27 @@ function validQuote(quote: string) {
 
 export function getCommentAnchor(editor: Editor): CommentAnchor | null {
   if (editor.isDestroyed) return null;
-  const { doc, selection } = editor.state;
+  const { selection } = editor.state;
   if (selection.empty) return null;
-  const { from, to } = TextSelection.between(selection.$from, selection.$to);
+  const range = TextSelection.between(selection.$from, selection.$to);
+  return anchorRange(editor, range);
+}
+
+// Capture the text block under the caret without changing local or remote
+// selections. A wrapped visual line is not stable across screen widths.
+export function getParagraphAnchor(editor: Editor): CommentAnchor | null {
+  if (editor.isDestroyed) return null;
+  const { selection } = editor.state;
+  const { $from } = selection;
+  if (!selection.empty || !$from.parent.isTextblock) return null;
+  return anchorRange(editor, { from: $from.start(), to: $from.end() });
+}
+
+function anchorRange(
+  editor: Editor,
+  { from, to }: Range,
+): CommentAnchor | null {
+  const { doc } = editor.state;
   const quote = doc.textBetween(from, to, "\n", "\n");
   if (!validQuote(quote)) return null;
   const sync = ySyncPluginKey.getState(editor.state);

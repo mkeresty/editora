@@ -27,7 +27,7 @@ test("a mentioned viewer opens the right thread and read state survives reload",
     await viewer.waitForURL(/\/app$/);
 
     await page.bringToFront();
-    await editor.press("ControlOrMeta+a");
+    await editor.press("End");
     await page.getByRole("button", { name: "Comments", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Comments" });
     await sheet.getByLabel("Add a comment").fill("Please review this wording.");
@@ -35,6 +35,7 @@ test("a mentioned viewer opens the right thread and read state survives reload",
     await page.getByRole("menuitem", { name: "Rowan Reviewer" }).click();
     await sheet.getByRole("button", { name: "Post comment" }).click();
     const thread = sheet.getByRole("article");
+    await expect(thread).toContainText("Whole document");
     await expect(thread).toContainText("@Rowan Reviewer");
     const threadId = await thread.getAttribute("id");
     expect(threadId).toMatch(/^thread-/);

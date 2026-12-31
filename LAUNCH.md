@@ -121,6 +121,8 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 
 ## Progress and blockers
 
+- 2026-12-30 — TALK-1 and TALK-2 now cover whole-document comments, cursor paragraph targeting and the profile bell. Document threads use an encrypted empty quote with no positions. Passage threads keep existing relative positions. Suggestions still require explicit selected text. Owners and editors can post, viewers can read and document-only guests have no discussion access.
+
 - 2026-12-30 — Recovered the launch discussion, audited the baseline and assigned three parallel worktrees. Integrated the additive viewer migration and permission predicates. Started disposable loopback PostgreSQL for migrations and regression tests.
 - 2026-12-30 — Production upgrade and live testing recorded above. Keep the existing domain and production identity.
 - 2026-12-30 — Integrated ACL, role-specific invites, switching, realtime server and editor, bounded search and attributed revision storage. The first integrated PostgreSQL and socket suite passed 145 tests. Twelve Chromium journeys passed with the local auth fixture. The first two-writer run exposed platform-dependent caret placement in the test. Targeting the paragraph explicitly fixed the assertion.

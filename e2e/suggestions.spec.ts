@@ -18,6 +18,10 @@ async function openSelection(page: Page) {
     selection.removeAllRanges();
     selection.addRange(range);
   });
+  // Wait for the editor to observe selectionchange before shifting focus.
+  await expect(
+    page.getByRole("button", { name: "Add comment", exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Comments", exact: true }).click();
   return page.getByRole("dialog", { name: "Comments" });
 }

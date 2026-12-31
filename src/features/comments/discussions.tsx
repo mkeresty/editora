@@ -73,6 +73,7 @@ import {
 import {
   canSuggest,
   getCommentAnchor,
+  getParagraphAnchor,
   prepareSuggestion,
   selectCommentAnchor,
 } from "./anchors";
@@ -97,7 +98,11 @@ export function Discussions({
 }: Props) {
   const copyeditor = useCopyeditor(provider);
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<CommentAnchor | null>(null);
+  const newComment = useRef<HTMLTextAreaElement>(null);
+  const [passage, setPassage] = useState<CommentAnchor | null>(null);
+  const [selected, setSelected] = useState(false);
+  const [attach, setAttach] = useState(false);
+  const anchor = attach ? passage : null;
   const [target, setTarget] = useState<string>();
   const [resolved, setResolved] = useState(false);
   const [threads, setThreads] = useState<Thread[]>();
@@ -153,9 +158,11 @@ export function Discussions({
       jump.current = false;
       setTarget(threadId);
       setResolved(false);
-      setAnchor(
-        !threadId && canEdit && !source ? getCommentAnchor(editor) : null,
-      );
+      const capture = !threadId && canEdit && !source;
+      const selection = capture ? getCommentAnchor(editor) : null;
+      setPassage(selection ?? (capture ? getParagraphAnchor(editor) : null));
+      setSelected(!!selection);
+      setAttach(!!selection);
     } else if (window.location.hash.startsWith("#thread-")) {
       window.history.replaceState(
         null,
@@ -176,7 +183,8 @@ export function Discussions({
     function fromLink() {
       const match = /^#thread-([0-9a-f-]{36})$/i.exec(window.location.hash);
       if (!match) return;
-      setAnchor(null);
+      setAttach(false);
+      setPassage(null);
       setTarget(match[1]);
       setOpen(true);
     }
@@ -260,7 +268,13 @@ export function Discussions({
 
   function decide(thread: Thread, decision: SuggestionDecision) {
     const proposal = thread.suggestion;
-    if (!proposal || proposal.decision !== null || thread.resolved) return;
+    if (
+      !thread.anchor ||
+      !proposal ||
+      proposal.decision !== null ||
+      thread.resolved
+    )
+      return;
     const approve = decision === "approved";
     if (approve && !editableNow()) {
       toast.error("Reconnect and return to Write mode before approving.");
@@ -295,7 +309,12 @@ export function Discussions({
   }
 
   const offer =
-    anchor && suggestionHost && canEdit && !source && canSuggest(editor, anchor)
+    selected &&
+    anchor &&
+    suggestionHost &&
+    canEdit &&
+    !source &&
+    canSuggest(editor, anchor)
       ? {
           host: suggestionHost,
           request: async (keepDraft: boolean) => {
@@ -309,7 +328,7 @@ export function Discussions({
               requestSuggestionAction(documentId, anchor, suggestionHost),
             );
             if (ok) {
-              if (!keepDraft) setAnchor(null);
+              if (!keepDraft) setAttach(false);
               toast.success("Copyedit shared for review.");
             }
           },
@@ -351,26 +370,36 @@ export function Discussions({
           <Button
             variant="outline"
             size="sm"
-            title="Select text to add a comment, or open existing threads"
+            title="Comment on the document or a passage"
             aria-label="Comments"
+            onMouseDown={(event) => {
+              // Preserve the editor selection until the sheet captures it.
+              if (event.button === 0 && editor.isFocused)
+                event.preventDefault();
+            }}
           />
         }
       >
         <MessageSquareTextIcon />
-        <span className="hidden @lg:inline">Comments</span>
+        <span>Comments</span>
       </SheetTrigger>
       <SheetContent
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
+        initialFocus={canEdit && !target ? newComment : undefined}
         finalFocus={() => (jump.current ? editor.view.dom : true)}
       >
         <SheetHeader className="pr-12">
           <SheetTitle>Comments</SheetTitle>
           <SheetDescription>
-            {source
-              ? "Return to the document to select a passage."
-              : canEdit
-                ? `Highlight up to ${MAX_QUOTE_LENGTH} characters in the document, then choose Add comment.`
-                : "You have read-only access to this discussion."}
+            {!canEdit
+              ? "You have read-only access to this discussion."
+              : source
+                ? "Comment on the whole document in source mode."
+                : !passage &&
+                    !editor.isDestroyed &&
+                    !editor.state.selection.empty
+                  ? `This selection can't be attached. Select up to ${MAX_QUOTE_LENGTH} characters or comment on the whole document.`
+                  : "Click in a paragraph or highlight text to discuss a specific passage."}
           </SheetDescription>
         </SheetHeader>
         <div className="flex items-center justify-between gap-2 px-4 pb-3">
@@ -455,10 +484,35 @@ export function Discussions({
               <Separator />
             </section>
           )}
-          {anchor && canEdit && !showResolved ? (
-            <section className="flex flex-col gap-3">
-              <Quote text={anchor.quote} full={!!suggestionHost} />
+          {canEdit && !showResolved ? (
+            <section aria-label="New comment" className="flex flex-col gap-3">
+              {passage ? (
+                <ToggleGroup
+                  aria-label="Comment on"
+                  variant="outline"
+                  size="sm"
+                  spacing={0}
+                  disabled={pending}
+                  value={[attach ? "passage" : "document"]}
+                  onValueChange={([value]) => {
+                    if (value) setAttach(value === "passage");
+                  }}
+                >
+                  <ToggleGroupItem value="document">
+                    Whole document
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="passage">
+                    {selected ? "Selected text" : "Current paragraph"}
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              ) : (
+                <span className="text-xs font-medium text-muted-foreground">
+                  Whole document
+                </span>
+              )}
+              {anchor && <Quote text={anchor.quote} full={!!suggestionHost} />}
               <Composer
+                inputRef={newComment}
                 copyedit={offer}
                 label="Add a comment"
                 submit="Post comment"
@@ -468,7 +522,7 @@ export function Discussions({
                   const ok = await mutate(() =>
                     createThreadAction(documentId, anchor, body, id),
                   );
-                  if (ok) setAnchor(null);
+                  if (ok) setAttach(false);
                   return ok;
                 }}
               />
@@ -479,7 +533,7 @@ export function Discussions({
             <p role="alert">{error}</p>
           ) : !visible ? (
             <p role="status">Loading comments…</p>
-          ) : visible.length === 0 && (!anchor || showResolved) ? (
+          ) : visible.length === 0 && (!canEdit || showResolved) ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
@@ -488,7 +542,7 @@ export function Discussions({
                 <EmptyDescription>
                   {showResolved
                     ? "Finished discussions will appear here."
-                    : "Comments on selected text appear here."}
+                    : "Comments on this document appear here."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -497,10 +551,14 @@ export function Discussions({
             <article
               key={thread.id}
               id={"thread-" + thread.id}
-              aria-label={"Discussion on " + thread.anchor.quote}
+              aria-label={
+                thread.anchor
+                  ? "Discussion on " + thread.anchor.quote
+                  : "Whole document discussion"
+              }
               className="flex flex-col gap-3"
             >
-              {thread.suggestion ? (
+              {thread.suggestion && thread.anchor ? (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="secondary">
@@ -557,25 +615,34 @@ export function Discussions({
                     </div>
                   ) : null}
                 </>
-              ) : (
+              ) : thread.anchor ? (
                 <Quote text={thread.anchor.quote} />
-              )}
+              ) : null}
               <div className="flex items-center justify-between">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={source}
-                  onClick={() => {
-                    if (!selectCommentAnchor(editor, thread.anchor)) {
-                      toast.info("The original passage could not be located.");
-                      return;
-                    }
-                    jump.current = true;
-                    changeOpen(false);
-                  }}
-                >
-                  Show in document
-                </Button>
+                {thread.anchor ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={source}
+                    onClick={() => {
+                      if (
+                        !thread.anchor ||
+                        !selectCommentAnchor(editor, thread.anchor)
+                      ) {
+                        toast.info(
+                          "The original passage could not be located.",
+                        );
+                        return;
+                      }
+                      jump.current = true;
+                      changeOpen(false);
+                    }}
+                  >
+                    Show in document
+                  </Button>
+                ) : (
+                  <Badge variant="secondary">Whole document</Badge>
+                )}
                 {canEdit && !thread.suggestion ? (
                   <Button
                     size="xs"
@@ -659,6 +726,7 @@ function Quote({ text, full = false }: { text: string; full?: boolean }) {
 }
 
 function Composer({
+  inputRef,
   label,
   submit,
   pending,
@@ -666,6 +734,7 @@ function Composer({
   onPost,
   copyedit,
 }: {
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   copyedit?: { host: string; request: (keepDraft: boolean) => Promise<void> };
   label: string;
   submit: string;
@@ -709,8 +778,12 @@ function Composer({
         <Field>
           <FieldLabel htmlFor={id}>{label}</FieldLabel>
           <Textarea
+            ref={inputRef}
             id={id}
             value={body}
+            placeholder={
+              submit === "Post comment" ? "Write a comment…" : "Write a reply…"
+            }
             rows={2}
             maxLength={MAX_MESSAGE_LENGTH}
             required

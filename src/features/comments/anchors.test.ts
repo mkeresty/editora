@@ -18,6 +18,7 @@ import { validateAnchor } from "@/lib/comments/validation";
 import {
   canSuggest,
   getCommentAnchor,
+  getParagraphAnchor,
   prepareSuggestion,
   selectCommentAnchor,
 } from "./anchors";
@@ -81,6 +82,31 @@ function text(type: Y.XmlFragment) {
 }
 
 describe("comment anchors", () => {
+  it("captures only the current paragraph without moving the caret", () => {
+    const type = room("First", "Second", "Third");
+    const { editor } = editorFor(type, 10);
+    const anchor = getParagraphAnchor(editor)!;
+    expect(anchor.quote).toBe("Second");
+    validateAnchor(anchor);
+    expect(editor.state.selection.from).toBe(10);
+    expect(editor.state.selection.empty).toBe(true);
+    text(type).insert(0, "New ");
+    const reopened = editorFor(type);
+    expect(selectCommentAnchor(reopened.editor, anchor)).toBe(true);
+    expect(reopened.chain.setTextSelection).toHaveBeenCalledWith({
+      from: 12,
+      to: 18,
+    });
+  });
+
+  it("skips blank, oversized and already selected paragraphs", () => {
+    expect(getParagraphAnchor(editorFor(room("   ")).editor)).toBeNull();
+    expect(
+      getParagraphAnchor(editorFor(room("x".repeat(1001))).editor),
+    ).toBeNull();
+    expect(getParagraphAnchor(editorFor(room("abc"), 1, 3).editor)).toBeNull();
+  });
+
   it("keeps both boundaries attached through a peer's edits and a cold reload", () => {
     const type = room("term and term");
     const anchor = getCommentAnchor(editorFor(type, 1, 5).editor)!;

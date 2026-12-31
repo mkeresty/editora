@@ -7,7 +7,8 @@ Editora is a shared Markdown workspace for technical teams. The [Editorial.sh la
 - Invite editors or viewers, switch workspaces, organize documents in collections and search titles and content from the keyboard.
 - Co-edit with live selections and presence. Reconnect after going offline and check when a change has reached PostgreSQL.
 - Work in rich text or Markdown source. Import a UTF-8 `.md` or `.markdown` file up to 512 KiB and export Markdown.
-- Highlight a passage in Write mode and choose **Add comment**. Open **Comments** to reply, resolve threads and mention teammates.
+- Open **Comments** and type to discuss the whole document. To discuss a paragraph, click inside it and choose **Comments → Current paragraph**. For a specific passage, highlight the text and choose **Add comment**.
+- Choose **@ Mention** in a comment or reply to notify one teammate. The bell beside your profile opens this workspace’s mentions. An unread dot signals new messages. Opening a mention takes you to its thread.
 - Share one document with a guest using **Share → Create guest link**. The guest sees saved Markdown without workspace navigation or editing privileges.
 - Request a copyedit for selected text and review the proposal together in Comments when the [optional adapter](DEPLOYMENT.md#optional-copyediting-adapter) is enabled.
 - Save checkpoints, review attributed diffs and restore a version through the live editor.
