@@ -36,6 +36,9 @@ const initialSyncFiles = () => [
   syncFile("setup.md", "# Setup"),
 ];
 let synced = initialSyncFiles();
+const directTree = "0".repeat(40);
+const initialDirectFile = () => syncFile("solo.md", "# Personal note");
+let directFile = initialDirectFile();
 const docsTree = "4".repeat(40);
 const docs = ["intro.md", "setup.markdown", "attachment.txt"].map(
   (name, i) => ({
@@ -75,7 +78,10 @@ globalThis.fetch = async function (input, options) {
     )
       return reject();
     // Separate browser projects share one Next server during --browser=all.
-    if (!publisher) synced = initialSyncFiles();
+    if (!publisher) {
+      synced = initialSyncFiles();
+      directFile = initialDirectFile();
+    }
     return Response.json({
       access_token: publisher ? writer : other ? otherReader : reader,
       token_type: "bearer",
@@ -127,6 +133,7 @@ globalThis.fetch = async function (input, options) {
           sha: tree,
           truncated: false,
           tree: [
+            { type: "tree", path: "direct", mode: "040000", sha: directTree },
             { type: "tree", path: "mirror", mode: "040000", sha: syncTree },
             { type: "tree", path: "docs", mode: "040000", sha: docsTree },
             ...(createdContent
@@ -138,6 +145,20 @@ globalThis.fetch = async function (input, options) {
               mode: "100644",
               sha: blob,
               size: Buffer.byteLength(content),
+            },
+          ],
+        });
+      case "/repos/" + repo + "/git/trees/" + directTree:
+        return Response.json({
+          sha: directTree,
+          truncated: false,
+          tree: [
+            {
+              path: directFile.path,
+              sha: directFile.sha,
+              type: "blob",
+              mode: "100644",
+              size: Buffer.byteLength(directFile.text),
             },
           ],
         });
@@ -196,7 +217,7 @@ globalThis.fetch = async function (input, options) {
           content: Buffer.from(content).toString("base64"),
         });
     }
-    const doc = [...docs, ...synced].find(
+    const doc = [...docs, ...synced, directFile].find(
       (entry) => url.pathname === "/repos/" + repo + "/git/blobs/" + entry.sha,
     );
     if (doc)
@@ -264,6 +285,20 @@ globalThis.fetch = async function (input, options) {
     changes.additions.length !== 1
   )
     return reject();
+  if (addition.path === "direct/solo.md") {
+    const draft = Buffer.from(addition.contents, "base64").toString();
+    directFile = syncFile("solo.md", draft);
+    head = createHash("sha1")
+      .update(head + directFile.sha)
+      .digest("hex");
+    return Response.json({
+      data: {
+        createCommitOnBranch: {
+          commit: { oid: head, file: { oid: directFile.sha } },
+        },
+      },
+    });
+  }
   if (addition.path === destination && !createdContent) {
     const draft = Buffer.from(addition.contents, "base64").toString();
     if (

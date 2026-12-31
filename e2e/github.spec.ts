@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import postgres from "postgres";
 import { expect, signUp, test } from "./fixtures";
 
 test("owners can start repository authorization without exposing a secret or sending a workspace ID to GitHub", async ({
@@ -157,6 +158,18 @@ test("public GitHub access keeps independent workspace owners and repository gra
       maxRedirects: 0,
     });
     expect(denied.status()).toBe(403);
+    const deniedFile = await other.request.post("/app/github/direct/file", {
+      headers: { origin: new URL(other.url()).origin },
+      data: {
+        action: "read",
+        workspaceId: primaryId,
+        repository: "fixtures/handbook",
+        branch: "main",
+        path: "direct/solo.md",
+      },
+    });
+    expect(deniedFile.status()).toBe(403);
+    expect(deniedFile.headers()["cache-control"]).toContain("no-store");
     await browse(other, "fixtures/handbook");
     await expect(
       other.getByText(/GitHub App is installed and can read this repository/),
@@ -479,4 +492,94 @@ test("automatic sync imports a folder, commits edits and pulls external changes 
   await expect(stop).toHaveCount(0);
   await page.reload();
   await expect(stop).toHaveCount(0);
+});
+
+test("GitHub only saves without a hosted copy and preserves conflicting drafts in their original tab", async ({
+  page,
+}) => {
+  await githubFixture(page);
+  const database = process.env.TEST_DATABASE_URL;
+  if (
+    !database ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(new URL(database).hostname)
+  ) {
+    throw new Error("GitHub-only check requires local PostgreSQL");
+  }
+  await signUp(page, "Personal editor");
+  await page.getByRole("link", { name: "Import from GitHub" }).click();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await page.getByRole("button", { name: "Connect publisher" }).click();
+  await expect(page.getByText(/Publisher connected\./)).toBeVisible();
+  const workspaceId = new URL(page.url()).searchParams.get("workspaceId")!;
+  expect(workspaceId).toBeTruthy();
+  await page.getByRole("link", { name: "GitHub only", exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/github\/direct\?/);
+  const route = "/app/github/direct/file";
+  const openFile = async (tab: Page) => {
+    await tab
+      .getByLabel("Repository", { exact: true })
+      .fill("fixtures/handbook");
+    await tab.getByLabel("Folder", { exact: true }).fill("direct");
+    await tab.getByRole("button", { name: "Browse files" }).click();
+    await tab.getByRole("button", { name: "direct/solo.md" }).click();
+    return tab.getByLabel("Markdown", { exact: true });
+  };
+  const source = await openFile(page);
+  await expect(source).toHaveValue("# Personal note");
+  const save = page.getByRole("button", { name: "Save to GitHub" });
+  const autosave = page.getByRole("checkbox", { name: "Autosave to GitHub" });
+  await expect(autosave).not.toBeChecked();
+  const saved = (tab: Page) =>
+    tab.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === route &&
+        response.request().postDataJSON()?.action === "save",
+    );
+
+  // A different tab must see GitHub's copy, even with the same account.
+  const other = await page.context().newPage();
+  try {
+    const localDraft = "# Unpublished changes";
+    await source.fill(localDraft);
+    await other.goto(page.url());
+    const peer = await openFile(other);
+    await expect(peer).toHaveValue("# Personal note");
+    const exact = "---\ntitle: My note\n---\n\nPreserve  \nline break 🪴\n";
+    const firstSave = saved(other);
+    await other.getByRole("checkbox", { name: "Autosave to GitHub" }).check();
+    await peer.fill(exact);
+    const result = await firstSave;
+    expect(result.status()).toBe(200);
+    expect(result.headers()["cache-control"]).toContain("no-store");
+    const conflict = saved(page);
+    await save.click();
+    expect((await conflict).status()).toBe(409);
+    await expect(page.getByText(/File changed on GitHub/)).toBeVisible();
+    await expect(source).toHaveValue(localDraft);
+    await page.getByRole("button", { name: "Discard draft" }).click();
+    await page.getByRole("button", { name: "Discard and reload" }).click();
+    await expect(source).toHaveValue(exact);
+    const manual = saved(page);
+    await source.fill("# Saved by hand");
+    await save.click();
+    expect((await manual).status()).toBe(200);
+    await other.getByRole("button", { name: "Refresh from GitHub" }).click();
+    await expect(peer).toHaveValue("# Saved by hand");
+  } finally {
+    await other.close();
+  }
+
+  // Check the underlying tables, including rows that would be encrypted
+  // and therefore impossible to detect with a plaintext search.
+  const sql = postgres(database, { max: 1, prepare: false });
+  try {
+    const [rows] = await sql`
+      select
+        (select count(*)::int from document where workspace_id = ${workspaceId}) as documents,
+        (select count(*)::int from folder where workspace_id = ${workspaceId}) as folders
+    `;
+    expect(rows).toEqual({ documents: 0, folders: 0 });
+  } finally {
+    await sql.end();
+  }
 });
