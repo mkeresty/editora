@@ -54,6 +54,33 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       ]);
     });
 
+    it("scans beyond a full page of recent body hits for older title matches", async () => {
+      const rows = Array.from({ length: 58 }, (_, index) => ({
+        id: crypto.randomUUID(),
+        workspaceId,
+        title: index === 57 ? "Found [a.*b] here" : "Notes",
+        contentMd: index === 57 ? "Unrelated" : "Body [a.*b]",
+        createdBy: owner,
+        updatedBy: owner,
+        updatedAt: new Date(index === 57 ? 0 : 1_000),
+      }));
+      await fixture.db.insert(document).values(rows);
+      const hits = await search(viewer, workspaceId, "[A.*B]");
+      const recent = rows
+        .slice(0, -1)
+        .map(({ id }) => id)
+        .sort();
+      expect(hits.map(({ id }) => id)).toEqual([
+        rows[57].id,
+        ...recent.slice(0, 19),
+      ]);
+      expect(hits[0].excerpt).toBeNull();
+      expect(hits[1].excerpt).toBe("Body [a.*b]");
+      expect(
+        await search(viewer, workspaceId, "[A.*B]", AbortSignal.abort()),
+      ).toEqual([]);
+    });
+
     it("prioritizes title matches and returns at most twenty documents", async () => {
       await fixture.db.insert(document).values(
         Array.from({ length: 23 }, (_, i) => ({

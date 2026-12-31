@@ -22,7 +22,12 @@ export async function POST(request: Request) {
     return Response.json({ error: profile.error }, { status: 403 });
   }
   const { userId } = profile;
-  const matches = await searchDocuments(userId, body.workspaceId, query);
+  const matches = await searchDocuments(
+    userId,
+    body.workspaceId,
+    query,
+    request.signal,
+  );
   return Response.json(
     { matches },
     { headers: { "Cache-Control": "private, no-store" } },
