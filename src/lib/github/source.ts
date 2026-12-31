@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { lookupDigest } from "@/db/encryption";
@@ -38,6 +38,75 @@ export async function canImportRepository(userId: string, workspaceId: string) {
   return Boolean(membership);
 }
 
+function unlinkedOwner(userId: string, workspaceId: string) {
+  return and(owner(userId, workspaceId), isNull(githubSource.documentId));
+}
+
+export async function listUnlinkedNotes(userId: string, workspaceId: string) {
+  if (!isUuid(workspaceId)) return [];
+  return db
+    .select({ id: document.id, title: document.title })
+    .from(document)
+    .innerJoin(
+      workspaceMember,
+      eq(document.workspaceId, workspaceMember.workspaceId),
+    )
+    .leftJoin(githubSource, eq(document.id, githubSource.documentId))
+    .where(unlinkedOwner(userId, workspaceId))
+    .orderBy(desc(document.updatedAt), document.id);
+}
+
+export async function readUnlinkedNote(
+  userId: string,
+  workspaceId: string,
+  documentId: string,
+) {
+  if (!isUuid(workspaceId) || !isUuid(documentId)) return null;
+  const [note] = await db
+    .select({ title: document.title, contentMd: document.contentMd })
+    .from(document)
+    .innerJoin(
+      workspaceMember,
+      eq(document.workspaceId, workspaceMember.workspaceId),
+    )
+    .leftJoin(githubSource, eq(document.id, githubSource.documentId))
+    .where(and(unlinkedOwner(userId, workspaceId), eq(document.id, documentId)))
+    .limit(1);
+  return note ?? null;
+}
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Destination = Pick<ImportedFile, "repositoryId" | "branch" | "path">;
+
+function sourceIdentity(workspaceId: string, file: Destination) {
+  return JSON.stringify([
+    workspaceId,
+    file.repositoryId,
+    file.branch,
+    file.path,
+  ]);
+}
+
+// Import and first publication can compete for the same file, even before
+// a mapping exists to lock. Always lock membership before the destination.
+async function lockDestination(
+  tx: Transaction,
+  userId: string,
+  workspaceId: string,
+  file: Destination,
+) {
+  const [membership] = await tx
+    .select({ id: workspaceMember.id })
+    .from(workspaceMember)
+    .where(owner(userId, workspaceId))
+    .for("share");
+  if (!membership) return null;
+  const identity = sourceIdentity(workspaceId, file);
+  const digest = lookupDigest("github_source.identity", identity);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${digest}))`);
+  return { identity, digest };
+}
+
 // The provider has already resolved access and a commit-pinned file. Recheck
 // ownership under lock after that network request and before any local writes.
 export async function importRepositoryFile(
@@ -47,20 +116,9 @@ export async function importRepositoryFile(
 ) {
   if (!isUuid(workspaceId)) return null;
   return db.transaction(async (tx) => {
-    const [membership] = await tx
-      .select({ id: workspaceMember.id })
-      .from(workspaceMember)
-      .where(owner(userId, workspaceId))
-      .for("share");
-    if (!membership) return null;
-    const identity = JSON.stringify([
-      workspaceId,
-      file.repositoryId,
-      file.branch,
-      file.path,
-    ]);
-    const digest = lookupDigest("github_source.identity", identity);
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${digest}))`);
+    const target = await lockDestination(tx, userId, workspaceId, file);
+    if (!target) return null;
+    const { identity, digest } = target;
     const [existing] = await tx
       .select({
         documentId: document.id,
@@ -133,6 +191,56 @@ export async function publishRepositoryFile(
     throw new GitHubImportError("Only the workspace owner can publish.");
   const ref = await checkBranch(token, review);
   return db.transaction(async (tx) => {
+    if (review.blobSha === null) {
+      const target = await lockDestination(tx, userId, workspaceId, review);
+      if (!target)
+        throw new GitHubImportError(
+          "Source or access changed. Review the note again.",
+        );
+      const [note] = await tx
+        .select({ draft: document.contentMd })
+        .from(document)
+        .where(
+          and(
+            eq(document.workspaceId, workspaceId),
+            eq(document.id, review.documentId),
+          ),
+        )
+        .for("update");
+      if (!note)
+        throw new GitHubImportError(
+          "Source or access changed. Review the note again.",
+        );
+      // A second tab may have linked this note to a *different* path while
+      // we waited for the note lock. Use a fresh statement to see its commit.
+      const [mapped] = await tx
+        .select({ id: githubSource.id })
+        .from(githubSource)
+        .where(
+          or(
+            eq(githubSource.documentId, review.documentId),
+            eq(githubSource.identityLookup, target.digest),
+          ),
+        )
+        .limit(1);
+      if (mapped)
+        throw new GitHubImportError(
+          "The note or destination is already linked. Compare the linked file instead.",
+        );
+      const published = await commitReviewedDraft(
+        token,
+        review,
+        ref,
+        note.draft,
+      );
+      await tx.insert(githubSource).values({
+        ...published,
+        repository: review.repository,
+        identity: target.identity,
+        documentId: review.documentId,
+      });
+      return published.commitSha;
+    }
     const [row] = await tx
       .select({
         identity: githubSource.identity,
@@ -152,13 +260,7 @@ export async function publishRepositoryFile(
     if (
       !row ||
       row.blob !== review.blobSha ||
-      row.identity !==
-        JSON.stringify([
-          workspaceId,
-          review.repositoryId,
-          review.branch,
-          review.path,
-        ])
+      row.identity !== sourceIdentity(workspaceId, review)
     )
       throw new GitHubImportError(
         "Source or access changed. Compare the file again.",
