@@ -36,12 +36,33 @@ test("concurrent writers converge, reconnect and reopen a durable document", asy
   await expect(a.getByTitle("Bob Writer", { exact: true })).toBeVisible();
   await expect(b.getByTitle("Alice Writer", { exact: true })).toBeVisible();
 
-  // Insert one operation per writer at the same position, without waiting
-  // for either peer's edit to reach the other.
-  await Promise.all([
-    editorA.locator("p").last().click(),
-    editorB.locator("p").last().click(),
-  ]);
+  // A joining peer's first presence decorations can redraw the empty
+  // paragraph during focus. Verify both carets after paint before sending
+  // either edit. Only positioning is retried, never a writer's insertion.
+  const writers = [editorA, editorB];
+  await Promise.all(writers.map((editor) => expect(editor).toBeEditable()));
+  const paragraphs = writers.map((editor) => editor.locator("p").last());
+  await expect(async () => {
+    await Promise.all(
+      paragraphs.map((paragraph) => paragraph.click({ timeout: 2000 })),
+    );
+    await Promise.all(
+      paragraphs.map(async (paragraph) => {
+        const ready = await paragraph.evaluate(async (node) => {
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          const selection = window.getSelection();
+          return (
+            node.isConnected &&
+            selection?.isCollapsed &&
+            node.contains(selection.anchorNode)
+          );
+        });
+        expect(ready).toBe(true);
+      }),
+    );
+  }).toPass({ timeout: 10000 });
   await Promise.all([
     a.keyboard.insertText("From Alice"),
     b.keyboard.insertText("From Bob"),
