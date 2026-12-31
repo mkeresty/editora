@@ -246,12 +246,18 @@ export const commentMessage = pgTable(
       .notNull()
       .references(() => commentThread.id, { onDelete: "cascade" }),
     body: text("body").notNull(),
+    /** One explicit in-app mention per message, delivered atomically. */
+    mentionedUserId: text("mentioned_user_id").references(() => user.id, { onDelete: "set null" }),
+    mentionReadAt: timestamp("mention_read_at", { withTimezone: true }),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
-  (table) => [index("comment_message_thread_idx").on(table.threadId, table.createdAt)],
+  (table) => [
+    index("comment_message_thread_idx").on(table.threadId, table.createdAt),
+    index("comment_message_recipient_idx").on(table.mentionedUserId, table.createdAt),
+  ],
 );
 
 /* ------------------------------------------------------------------ */

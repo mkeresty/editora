@@ -12,6 +12,7 @@ export type CommentAnchor = {
 export type ThreadMessage = {
   id: string;
   authorName: string;
+  mentionedName?: string | null;
   body: string;
   createdAt: Date;
 };
