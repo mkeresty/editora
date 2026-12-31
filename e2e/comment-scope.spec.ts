@@ -15,6 +15,10 @@ test("Comments works on a blank document and can attach to a paragraph without h
   const post = panel.getByRole("button", { name: "Post comment" });
   await comments.click();
   await expect(compose).toBeFocused();
+  await expect(post).toBeDisabled();
+  await expect(compose).toHaveJSProperty("required", false);
+  await compose.press("ControlOrMeta+Enter");
+  await expect(panel.getByRole("article")).toHaveCount(0);
   await expect(
     panel.getByText("Whole document", { exact: true }),
   ).toBeVisible();
@@ -49,11 +53,19 @@ test("Comments works on a blank document and can attach to a paragraph without h
   await expect(panel.locator("blockquote")).toHaveText(
     "Each person can keep writing offline.",
   );
+  await expect(panel.locator("blockquote")).toHaveCSS(
+    "border-left-width",
+    "0px",
+  );
   await post.click();
   const reply = panel.getByRole("article", {
     name: /Discussion on Each person/,
   });
   await expect(reply).toContainText("Can we explain");
+  await expect(reply.locator("blockquote")).toHaveCSS(
+    "border-left-width",
+    "0px",
+  );
   await reply.getByRole("button", { name: "Show in document" }).click();
   await expect(panel).toBeHidden();
   await expect

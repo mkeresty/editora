@@ -45,7 +45,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { Textarea } from "@/components/ui/textarea";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupTextarea,
+} from "@/components/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CANCEL_COPYEDIT } from "@/lib/collaboration/copyedit";
 import { useCopyeditor } from "./use-copyeditor";
@@ -87,6 +91,9 @@ type Props = {
   source: boolean;
   suggestionHost?: string | null;
 };
+
+const threadFilterClass =
+  "h-10 rounded-none border-b-2 border-transparent px-0 text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:border-foreground aria-pressed:bg-transparent aria-pressed:text-foreground";
 
 export function Discussions({
   editor,
@@ -384,13 +391,19 @@ export function Discussions({
         <span>Comments</span>
       </SheetTrigger>
       <SheetContent
-        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
+        className="gap-0 bg-editor-background text-editor-foreground data-[side=right]:w-full data-[side=right]:sm:max-w-md"
         initialFocus={canEdit && !target ? newComment : undefined}
         finalFocus={() => (jump.current ? editor.view.dom : true)}
       >
-        <SheetHeader className="pr-12">
-          <SheetTitle>Comments</SheetTitle>
-          <SheetDescription>
+        <SheetHeader className="gap-2 px-5 pt-5 pr-12 pb-2 sm:pl-6">
+          <SheetTitle className="text-2xl tracking-tight">Comments</SheetTitle>
+          <SheetDescription
+            className={
+              canEdit && !source && passage
+                ? "sr-only"
+                : "text-sm leading-relaxed"
+            }
+          >
             {!canEdit
               ? "You have read-only access to this discussion."
               : source
@@ -399,15 +412,13 @@ export function Discussions({
                     !editor.isDestroyed &&
                     !editor.state.selection.empty
                   ? `This selection can't be attached. Select up to ${MAX_QUOTE_LENGTH} characters or comment on the whole document.`
-                  : "Click in a paragraph or highlight text to discuss a specific passage."}
+                  : "Select text in the document to comment on a passage."}
           </SheetDescription>
         </SheetHeader>
-        <div className="flex items-center justify-between gap-2 px-4 pb-3">
+        <div className="flex items-center justify-between gap-2 px-5 sm:px-6">
           <ToggleGroup
             aria-label="Show threads"
-            variant="outline"
-            size="sm"
-            spacing={0}
+            className="gap-5"
             value={[showResolved ? "resolved" : "open"]}
             onValueChange={([value]) => {
               if (value) {
@@ -416,8 +427,12 @@ export function Discussions({
               }
             }}
           >
-            <ToggleGroupItem value="open">Open</ToggleGroupItem>
-            <ToggleGroupItem value="resolved">Resolved</ToggleGroupItem>
+            <ToggleGroupItem className={threadFilterClass} value="open">
+              Open
+            </ToggleGroupItem>
+            <ToggleGroupItem className={threadFilterClass} value="resolved">
+              Resolved
+            </ToggleGroupItem>
           </ToggleGroup>
           <Button
             variant="ghost"
@@ -429,7 +444,7 @@ export function Discussions({
           </Button>
         </div>
         <Separator />
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 sm:p-6">
           {copyeditor && (
             <section
               aria-label="Active copyedit"
@@ -485,13 +500,12 @@ export function Discussions({
             </section>
           )}
           {canEdit && !showResolved ? (
-            <section aria-label="New comment" className="flex flex-col gap-3">
+            <section aria-label="New comment" className="flex flex-col gap-4">
               {passage ? (
                 <ToggleGroup
                   aria-label="Comment on"
-                  variant="outline"
+                  className="max-w-full flex-wrap [&>button]:aria-pressed:font-semibold"
                   size="sm"
-                  spacing={0}
                   disabled={pending}
                   value={[attach ? "passage" : "document"]}
                   onValueChange={([value]) => {
@@ -526,7 +540,7 @@ export function Discussions({
                   return ok;
                 }}
               />
-              <Separator />
+              {visible?.length ? <Separator /> : null}
             </section>
           ) : null}
           {error ? (
@@ -680,7 +694,7 @@ export function Discussions({
                       {formatRelativeTime(message.createdAt)}
                     </time>
                   </div>
-                  <p className="whitespace-pre-wrap break-words">
+                  <p className="text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-editor-prose wrap-anywhere">
                     {message.mentionedName ? (
                       <strong className="font-medium">
                         @{message.mentionedName}{" "}
@@ -716,7 +730,7 @@ function Quote({ text, full = false }: { text: string; full?: boolean }) {
   return (
     <blockquote
       className={cn(
-        "rounded-md border-l-2 border-primary bg-comment p-3 whitespace-pre-wrap wrap-anywhere",
+        "font-heading text-lg leading-snug whitespace-pre-wrap text-editor-prose italic wrap-anywhere before:content-['“'] after:content-['”']",
         !full && "line-clamp-4",
       )}
     >
@@ -749,7 +763,7 @@ function Composer({
     <form
       onSubmit={async (event) => {
         event.preventDefault();
-        if (body.trim() && (await onPost(body, mention?.id))) {
+        if (!pending && body.trim() && (await onPost(body, mention?.id))) {
           setBody("");
           setMention(undefined);
         }
@@ -776,73 +790,85 @@ function Composer({
           </div>
         ) : null}
         <Field>
-          <FieldLabel htmlFor={id}>{label}</FieldLabel>
-          <Textarea
-            ref={inputRef}
-            id={id}
-            value={body}
-            placeholder={
-              submit === "Post comment" ? "Write a comment…" : "Write a reply…"
-            }
-            rows={2}
-            maxLength={MAX_MESSAGE_LENGTH}
-            required
-            disabled={pending}
-            onChange={(event) => setBody(event.target.value)}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+          <FieldLabel className="sr-only" htmlFor={id}>
+            {label}
+          </FieldLabel>
+          <InputGroup className="bg-editor-control has-disabled:bg-editor-control has-disabled:opacity-100 has-[[data-slot=input-group-control]:focus-visible]:ring-1">
+            <InputGroupTextarea
+              className={cn(
+                "max-h-56 px-3 pt-3 leading-relaxed",
+                !inputRef && "min-h-10",
+              )}
+              ref={inputRef}
+              id={id}
+              value={body}
+              placeholder={
+                submit === "Post comment"
+                  ? "Write a comment…"
+                  : "Write a reply…"
               }
-            }}
-          />
-        </Field>
-        <div className="flex items-center justify-between gap-2">
-          {members.length ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    disabled={pending}
-                  />
+              rows={inputRef ? 2 : 1}
+              maxLength={MAX_MESSAGE_LENGTH}
+              disabled={pending}
+              onChange={(event) => setBody(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
                 }
+              }}
+            />
+            <InputGroupAddon
+              align="block-end"
+              className="flex-wrap justify-between gap-1 px-2"
+            >
+              {members.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={pending}
+                      />
+                    }
+                  >
+                    <AtSignIcon data-icon="inline-start" />
+                    <span className="max-w-36 truncate">
+                      {mention?.name ?? "Mention"}
+                    </span>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuGroup>
+                      {mention ? (
+                        <DropdownMenuItem onClick={() => setMention(undefined)}>
+                          Remove mention
+                        </DropdownMenuItem>
+                      ) : null}
+                      {members.map((member) => (
+                        <DropdownMenuItem
+                          key={member.id}
+                          onClick={() => setMention(member)}
+                        >
+                          {member.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+              <Button
+                type="submit"
+                size="sm"
+                className="ml-auto"
+                disabled={pending || !body.trim()}
               >
-                <AtSignIcon data-icon="inline-start" />
-                <span className="max-w-36 truncate">
-                  {mention?.name ?? "Mention"}
-                </span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuGroup>
-                  {mention ? (
-                    <DropdownMenuItem onClick={() => setMention(undefined)}>
-                      Remove mention
-                    </DropdownMenuItem>
-                  ) : null}
-                  {members.map((member) => (
-                    <DropdownMenuItem
-                      key={member.id}
-                      onClick={() => setMention(member)}
-                    >
-                      {member.name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          <Button
-            type="submit"
-            size="sm"
-            className="ml-auto"
-            disabled={pending || !body.trim()}
-          >
-            {submit}
-          </Button>
-        </div>
+                {submit}
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </Field>
       </FieldGroup>
     </form>
   );

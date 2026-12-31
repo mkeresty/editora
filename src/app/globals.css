@@ -34,7 +34,6 @@
   --color-presence-1: var(--presence-1);
   --color-presence-2: var(--presence-2);
   --color-presence-3: var(--presence-3);
-  --color-comment: var(--comment-background);
   --color-callout: var(--callout-background);
   --color-callout-border: var(--callout-border);
   --color-callout-foreground: var(--callout-foreground);
@@ -137,7 +136,6 @@
   --presence-1: oklch(0.59 0.13 35);
   --presence-2: oklch(0.54 0.09 245);
   --presence-3: oklch(0.58 0.09 85);
-  --comment-background: oklch(0.98 0.012 90);
   --callout-background: #eef1e4;
   --callout-border: #92a872;
   --callout-foreground: #394536;
@@ -209,7 +207,6 @@
   --presence-1: oklch(0.7 0.13 35);
   --presence-2: oklch(0.67 0.1 245);
   --presence-3: oklch(0.71 0.1 85);
-  --comment-background: var(--card);
   --callout-background: var(--card);
   --callout-border: oklch(0.74 0.11 255);
   --callout-foreground: oklch(0.92 0 0);

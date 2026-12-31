@@ -204,3 +204,7 @@ Replaced the invented shared document card with light and dark captures of the r
 ### HOME-2 · Anonymous editor
 
 Supersedes the screenshot preview. Shares the production Tiptap extensions, toolbar and Markdown source controls. Three synthetic notes use tab session storage with in-memory fallback. No room provider, server save, signup or sync grant is created. Visitors can download a Markdown file or confirm reset of all three notes. The desktop and mobile browser tests verify editing, source conversion, reload, export, reset and absence of typed markers from network traffic. A separate test covers blocked storage, switching notes and cancellation. The production build, lint, 669 automated checks and all three local demo browser tests passed.
+
+### TALK · Comments panel refinement
+
+Quoted passages use the document serif and quotation marks without a rule or tinted block. Thread filters, scope and compose actions have distinct treatments. Empty submissions stay disabled without a native validation popup. Verified the production build locally with seven Chromium journeys including the narrow light and dark panel check, threaded replies, mentions, resolution and paragraph navigation.
