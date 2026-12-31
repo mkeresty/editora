@@ -1,9 +1,10 @@
-import type postgres from "postgres";
+import postgres from "postgres";
 
 import {
   assertContentKey,
   decryptField,
   encryptField,
+  lookupDigest,
   protectedColumns,
 } from "./encryption";
 
@@ -13,6 +14,23 @@ type StoredRow = { id: string } & Record<string, string | null>;
 // Only messages created here are safe to print. Neither the database error
 // nor the failed value (including its row id) belongs in deployment logs.
 export class BackfillError extends Error {}
+
+// Migration 0006 adds one generated, unique lookup column per table below.
+const lookupColumns: Record<string, string> = {
+  user: "email",
+  workspace: "slug",
+  workspace_invite: "token",
+};
+
+function duplicateLookup(table: string, column: string) {
+  return new BackfillError(
+    "Duplicate lookup for " +
+      table +
+      "." +
+      column +
+      ". Reconcile conflicting rows before running the migration again.",
+  );
+}
 
 function validateKeys(oldKey?: string) {
   try {
@@ -91,6 +109,7 @@ export async function backfillContent(
     };
 
     for (const [table, columns] of Object.entries(protectedColumns)) {
+      const lookup = lookupColumns[table];
       let after: string | undefined;
       for (;;) {
         const rows: StoredRow[] = await tx<StoredRow[]>`
@@ -99,6 +118,7 @@ export async function backfillContent(
           order by id limit 64
         `;
         if (rows.length === 0) break;
+        const probes: string[] = [];
         for (const row of rows) {
           report.rowsScanned++;
           const updates: Record<string, string> = {};
@@ -113,17 +133,45 @@ export async function backfillContent(
             }
             if (stored.state === "plaintext") report.plaintextFields++;
             else report.rotationFields++;
-            if (apply) updates[column] = encryptField(field, stored.value);
+            if (apply) {
+              updates[column] = encryptField(field, stored.value);
+            } else if (column === lookup) {
+              // Equal raw values and equal same-key digests are already
+              // unique. Detect collisions across representations without
+              // holding the whole table or writing a dry-run scratch table.
+              probes.push(lookupDigest(field, stored.value));
+              if (oldKey && stored.state === "plaintext") {
+                probes.push(lookupDigest(field, stored.value, oldKey));
+              }
+            }
           }
           if (Object.keys(updates).length) {
             const result = await tx`
               update ${tx(table)} set ${tx(updates)} where id = ${row.id}
-            `;
+            `.catch((error: unknown) => {
+              if (
+                error instanceof postgres.PostgresError &&
+                error.code === "23505" &&
+                lookup &&
+                error.constraint_name ===
+                  table + "_" + lookup + "_lookup_unique"
+              ) {
+                throw duplicateLookup(table, lookup);
+              }
+              throw error;
+            });
             if (result.count !== 1) {
               throw new BackfillError("Incomplete update in " + table + ".");
             }
             report.rowsUpdated++;
           }
+        }
+        if (probes.length) {
+          const [duplicate] = await tx`
+            select 1 from ${tx(table)}
+            where ${tx(lookup + "_lookup")} in ${tx(probes)} limit 1
+          `;
+          if (duplicate) throw duplicateLookup(table, lookup);
         }
         after = rows[rows.length - 1].id;
       }

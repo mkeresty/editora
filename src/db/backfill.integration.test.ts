@@ -48,8 +48,16 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
         await sql`alter table ${sql(table)} add column ${sql(column)} text`;
       }
     }
-    await sql`alter table "user" add column email_lookup text generated always as
-      (case when left(email, 4) = 'ed1:' then split_part(email, ':', 2) end) stored unique`;
+    for (const [table, column] of [
+      ["user", "email"],
+      ["workspace", "slug"],
+      ["workspace_invite", "token"],
+    ]) {
+      const lookup = column + "_lookup";
+      await sql`alter table ${sql(table)} add column ${sql(lookup)} text generated always as
+        (case when left(${sql(column)}, 4) = 'ed1:' then split_part(${sql(column)}, ':', 2) end) stored,
+        add constraint ${sql(table + "_" + lookup + "_unique")} unique (${sql(lookup)})`;
+    }
   });
 
   beforeEach(async () => {
@@ -199,6 +207,33 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
       ).rejects.toThrow("comment_message.body");
       expect((await sql`select name from "user"`)[0].name).toBe("Unchanged");
       expect((await sql`select body from comment_message`)[0].body).toBe(bad);
+    },
+  );
+
+  it.each(["plaintext and current", "plaintext and old", "old and current"])(
+    "detects duplicate slugs in %s representations and rolls back without revealing the slug",
+    async (scenario) => {
+      const slug = "private-identity";
+      const encrypted = encryptField("workspace.slug", slug);
+      vi.stubEnv("CONTENT_ENCRYPTION_KEY", old);
+      const previous = encryptField("workspace.slug", slug);
+      vi.stubEnv("CONTENT_ENCRYPTION_KEY", current);
+      const first = scenario.startsWith("plaintext") ? slug : previous;
+      const last = scenario.endsWith("current") ? encrypted : previous;
+      await sql`insert into "user" (id, name) values ('earlier', 'Unchanged')`;
+      await sql`insert into workspace (id, slug) values (${randomUUID()}, ${first}), (${randomUUID()}, ${last})`;
+      for (const apply of [false, true]) {
+        await expect(
+          backfillContent(sql, { apply, oldKey: old }),
+        ).rejects.toThrow(
+          /^Duplicate lookup for workspace\.slug\. Reconcile conflicting rows before running the migration again\.$/,
+        );
+        expect((await sql`select name from "user"`)[0].name).toBe("Unchanged");
+        const values = (await sql`select slug from workspace`).map(
+          (row) => row.slug,
+        );
+        expect(values.sort()).toEqual([first, last].sort());
+      }
     },
   );
 
