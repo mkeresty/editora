@@ -33,6 +33,7 @@ export default async function DocumentPage({ params }: PageProps) {
       user={{ id: userId, name: session.user.name }}
       document={{
         id: doc.id,
+        role: doc.role,
         title: doc.title,
         contentMd: doc.contentMd,
         folderName: doc.folderName,

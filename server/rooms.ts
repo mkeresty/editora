@@ -1,0 +1,157 @@
+import { Server, type Document } from "@hocuspocus/server";
+
+import { presenceColor } from "../src/features/collaboration/presence";
+import { captureRoom, loadRoom, snapshotId } from "../src/lib/collaboration/room";
+import { verifyCollabTicket, type CollabTicketPayload } from "../src/lib/collaboration/ticket";
+import type { RoomWrite } from "../src/lib/collaboration/server";
+
+type PendingWrite = RoomWrite & { snapshot: string };
+type Room = {
+  revision: string;
+  durable: string;
+  lastWriter?: string;
+  pending?: PendingWrite;
+  retry?: ReturnType<typeof setTimeout>;
+};
+
+function saved(snapshot: string) {
+  return JSON.stringify({ type: "saved", snapshot });
+}
+
+class StorageError extends Error {
+  constructor(readonly status: number) {
+    super(`Room storage returned HTTP ${status}`);
+  }
+}
+
+export function createRoomServer(options: {
+  appUrl: string;
+  secret: string;
+  port: number;
+  debounce?: number;
+  retryMs?: number;
+  stopOnSignals?: boolean;
+}) {
+  const { appUrl, secret } = options;
+  if (!secret || !appUrl) throw new Error("APP_URL and COLLAB_API_SECRET are required");
+  const rooms = new WeakMap<Document, Room>();
+
+  async function storage(path: string, body?: RoomWrite) {
+    const response = await fetch(new URL(path, appUrl), {
+      method: body ? "POST" : "GET",
+      headers: { "content-type": "application/json", "x-collab-secret": secret },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+      redirect: "error",
+    });
+    if (!response.ok) throw new StorageError(response.status);
+    const result = await response.json();
+    if (typeof result?.revision !== "string") throw new Error("Missing room revision");
+    return result;
+  }
+
+  async function commit(write: PendingWrite) {
+    const { documentId, revision, contentMd, ydocState, actorId } = write;
+    const result = await storage("/api/collab/save", {
+      documentId, revision, contentMd, ydocState, actorId,
+    });
+    return result.revision as string;
+  }
+
+  return new Server<CollabTicketPayload>({
+    port: options.port,
+    quiet: true,
+    stopOnSignals: options.stopOnSignals ?? true,
+    debounce: options.debounce ?? 900,
+    maxDebounce: 5_000,
+
+    async onAuthenticate({ token, documentName, connectionConfig }) {
+      const payload = token ? await verifyCollabTicket(token, secret) : null;
+      if (!payload || payload.doc !== documentName) throw new Error("unauthorized");
+      connectionConfig.readOnly = !payload.canWrite;
+      return payload;
+    },
+
+    async beforeHandleAwareness({ states, context, connection, document }) {
+      if (!context || !connection) return;
+      for (const [id, state] of states) {
+        if (document.awareness.getStates().has(id) && !document.getClients(connection).has(id)) {
+          states.delete(id);
+          continue;
+        }
+        if (state) {
+          state.user = { id: context.uid, name: context.name, color: presenceColor(context.uid) };
+        }
+      }
+    },
+
+    async onLoadDocument({ document, documentName }) {
+      // Hocuspocus serializes cold loads per room. Never let an unavailable
+      // backend masquerade as an empty document or expose an uncommitted seed.
+      const state = await storage(`/api/collab/document?documentId=${encodeURIComponent(documentName)}`);
+      if (typeof state.contentMd !== "string" ||
+          (state.ydocState !== null && typeof state.ydocState !== "string")) {
+        throw new Error("Invalid room state");
+      }
+      loadRoom(document, state);
+      let revision = state.revision;
+      if (state.ydocState === null) {
+        revision = await commit({
+          ...captureRoom(document), contentMd: state.contentMd,
+          documentId: documentName, revision, actorId: null,
+        });
+      }
+      rooms.set(document, { revision, durable: snapshotId(document) });
+    },
+
+    async connected({ connection }) {
+      const room = rooms.get(connection.document);
+      if (room) connection.sendStateless(saved(room.durable));
+    },
+
+    async onChange({ document, context }) {
+      const room = rooms.get(document);
+      if (room && context.canWrite) room.lastWriter = context.uid;
+    },
+
+    async beforeUnloadDocument({ document }) {
+      if (rooms.get(document)?.retry) throw new Error("Room persistence pending");
+    },
+
+    async onStoreDocument(payload) {
+      const { document, documentName, instance } = payload;
+      const room = rooms.get(document);
+      if (!room?.lastWriter) throw new Error("Missing room writer");
+      clearTimeout(room.retry);
+      room.retry = undefined;
+      try {
+        // Hocuspocus holds the document save mutex. Replay the exact previous
+        // write first if its HTTP response was lost, then capture newer edits.
+        for (let pass = 0; pass < 2; pass++) {
+          if (!room.pending) {
+            if (room.durable === snapshotId(document)) break;
+            room.pending = {
+              ...captureRoom(document), documentId: documentName,
+              revision: room.revision, actorId: room.lastWriter,
+            };
+          }
+          room.revision = await commit(room.pending);
+          room.durable = room.pending.snapshot;
+          room.pending = undefined;
+          document.broadcastStateless(saved(room.durable));
+        }
+      } catch (error) {
+        document.broadcastStateless(JSON.stringify({ type: "save-error" }));
+        if (error instanceof StorageError && [403, 404, 409].includes(error.status)) {
+          // Deleted documents and superseded rooms cannot win a later retry.
+          instance.closeConnections(documentName);
+          return;
+        }
+        room.retry = setTimeout(() => {
+          void instance.storeDocumentHooks(document, payload, true);
+        }, options.retryMs ?? 5_000);
+        throw error;
+      }
+    },
+  });
+}

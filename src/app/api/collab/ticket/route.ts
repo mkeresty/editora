@@ -1,3 +1,4 @@
+import { canEdit, isUuid } from "@/lib/workspaces/access";
 import { getAuth } from "@/lib/auth/server";
 import { getApplicationUserId } from "@/lib/auth/profile";
 import {
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
-  if (typeof documentId !== "string" || documentId === "") {
+  if (!isUuid(documentId)) {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
 
@@ -40,11 +41,12 @@ export async function POST(request: Request) {
   }
 
   const ticket = await createCollabTicket({
-    doc: documentId,
+    doc: doc.id,
+    canWrite: canEdit(doc.role),
     uid: userId,
     name: session.user.name,
     secret,
     ttlSeconds: TICKET_TTL_SECONDS,
   });
-  return Response.json({ ticket });
+  return Response.json({ ticket }, { headers: { "Cache-Control": "no-store" } });
 }

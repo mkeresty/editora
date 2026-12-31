@@ -1,60 +1,88 @@
-import { eq } from "drizzle-orm";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { document } from "@/db/schema";
+import { document, workspaceMember } from "@/db/schema";
+import { canEdit } from "@/lib/workspaces/access";
 
-/**
- * Service-facing helpers for the collaboration party (ARCHITECTURE.md
- * "Realtime / Collaboration Architecture"). The party is authenticated with a
- * shared secret, never with user sessions — it acts on behalf of the room.
- */
+type RoomState = { contentMd: string; ydocState: string | null };
 
-/** Room bootstrap state: what a cold party needs to resume a document. */
+// Titles can change independently. A stale room must never win a late write
+// after a service restart or an overlapping deployment.
+function revision(state: RoomState) {
+  return createHash("sha256")
+    .update(JSON.stringify([state.contentMd, state.ydocState]))
+    .digest("hex");
+}
+
 export async function getDocumentRoomState(documentId: string) {
   const [row] = await db
-    .select({
-      id: document.id,
-      workspaceId: document.workspaceId,
-      title: document.title,
-      contentMd: document.contentMd,
-      ydocState: document.ydocState,
-    })
+    .select({ contentMd: document.contentMd, ydocState: document.ydocState })
     .from(document)
     .where(eq(document.id, documentId))
     .limit(1);
-  return row ?? null;
+  return row ? { ...row, revision: revision(row) } : null;
 }
 
-/**
- * Persists the collaborative snapshot. Markdown is written by client autosaves
- * (they own the serializer); the party writes the binary Yjs state so a cold
- * room resumes without replaying every update since the last client save.
- */
-export async function saveCollabSnapshot(input: {
+export type RoomWrite = {
   documentId: string;
-  contentMd?: string;
-  ydocState?: string;
-}) {
-  const [row] = await db
-    .select({ id: document.id })
-    .from(document)
-    .where(eq(document.id, input.documentId))
-    .limit(1);
-  if (!row) throw new Error("Document not found");
+  revision: string;
+  contentMd: string;
+  ydocState: string;
+  // Initialization preserves the original Markdown, including whitespace.
+  actorId: string | null;
+};
 
-  await db
-    .update(document)
-    .set({
-      ...(input.contentMd !== undefined ? { contentMd: input.contentMd } : {}),
-      ...(input.ydocState !== undefined ? { ydocState: input.ydocState } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(document.id, input.documentId));
+export async function saveCollabSnapshot(input: RoomWrite) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        workspaceId: document.workspaceId,
+        contentMd: document.contentMd,
+        ydocState: document.ydocState,
+      })
+      .from(document)
+      .where(eq(document.id, input.documentId))
+      .for("update");
+    if (!row) return { error: "not_found" } as const;
+
+    const current = revision(row);
+    // A retry after a lost response is idempotent.
+    if (current === revision(input)) return { revision: current };
+    if (current !== input.revision) return { error: "conflict" } as const;
+
+    if (input.actorId === null) {
+      if (row.ydocState !== null || row.contentMd !== input.contentMd) {
+        return { error: "conflict" } as const;
+      }
+    } else {
+      const [actor] = await tx
+        .select({ role: workspaceMember.role })
+        .from(workspaceMember)
+        .where(and(
+          eq(workspaceMember.workspaceId, row.workspaceId),
+          eq(workspaceMember.userId, input.actorId),
+        ));
+      if (!actor || !canEdit(actor.role)) return { error: "forbidden" } as const;
+    }
+
+    await tx.update(document).set({
+      contentMd: input.contentMd,
+      ydocState: input.ydocState,
+      ...(input.actorId !== null && {
+        updatedBy: input.actorId,
+        updatedAt: new Date(),
+      }),
+    }).where(eq(document.id, input.documentId));
+    return { revision: revision(input) };
+  });
 }
 
-/** Shared-secret gate for the party → app service routes. */
 export function hasCollabSecret(request: Request): boolean {
   const secret = process.env.COLLAB_API_SECRET;
-  if (!secret) return false;
-  return request.headers.get("x-collab-secret") === secret;
+  const provided = request.headers.get("x-collab-secret");
+  if (!secret || !provided) return false;
+  const left = Buffer.from(secret);
+  const right = Buffer.from(provided);
+  return left.length === right.length && timingSafeEqual(left, right);
 }

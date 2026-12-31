@@ -14,10 +14,11 @@ describe("collab tickets", () => {
       doc: "doc-1",
       uid: "user-1",
       name: "Mason",
+      canWrite: true,
       secret: SECRET,
     });
     const payload = await verifyCollabTicket(token, SECRET);
-    expect(payload).toMatchObject({ doc: "doc-1", uid: "user-1", name: "Mason" });
+    expect(payload).toMatchObject({ canWrite: true, doc: "doc-1", uid: "user-1", name: "Mason" });
   });
 
   it("defaults the expiry to the TTL window", async () => {
@@ -26,6 +27,7 @@ describe("collab tickets", () => {
       doc: "doc-1",
       uid: "user-1",
       name: "Mason",
+      canWrite: true,
       secret: SECRET,
     });
     const payload = await verifyCollabTicket(token, SECRET);
@@ -37,6 +39,7 @@ describe("collab tickets", () => {
       doc: "doc-1",
       uid: "user-1",
       name: "Mason",
+      canWrite: true,
       secret: "another-secret",
     });
     expect(await verifyCollabTicket(token, SECRET)).toBeNull();
@@ -47,6 +50,7 @@ describe("collab tickets", () => {
       doc: "doc-1",
       uid: "user-1",
       name: "Mason",
+      canWrite: true,
       secret: SECRET,
     });
     const [body, signature] = token.split(".");
@@ -60,10 +64,19 @@ describe("collab tickets", () => {
       doc: "doc-1",
       uid: "user-1",
       name: "Mason",
+      canWrite: true,
       secret: SECRET,
       ttlSeconds: -10,
     });
     expect(await verifyCollabTicket(token, SECRET)).toBeNull();
+  });
+
+  it("keeps view-only grants read-only and rejects trailing fields", async () => {
+    const token = await createCollabTicket({
+      doc: "doc-1", uid: "viewer", name: "Viewer", canWrite: false, secret: SECRET,
+    });
+    expect((await verifyCollabTicket(token, SECRET))?.canWrite).toBe(false);
+    expect(await verifyCollabTicket(token + ".extra", SECRET)).toBeNull();
   });
 
   it("rejects malformed tokens", async () => {
