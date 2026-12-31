@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { getApplicationUserId } from "@/lib/auth/profile";
+import { resolveApplicationProfile } from "@/lib/auth/profile";
 import { getAuth } from "@/lib/auth/server";
 import {
   getDocumentWorkspaceId,
@@ -19,7 +19,9 @@ export const getWorkspaceContext = cache(async () => {
   const { data: session } = await getAuth().getSession();
   if (!session?.user) redirect("/sign-in");
 
-  const userId = await getApplicationUserId(session.user);
+  const profile = await resolveApplicationProfile(session.user);
+  if (!profile.ok) redirect("/verify-email");
+  const { userId } = profile;
   let workspaces = await getUserWorkspaces(userId);
   if (workspaces.length === 0) {
     await createDefaultWorkspace(db, userId, session.user.name);

@@ -11,6 +11,8 @@ type NeonAuthUser = {
   image?: string | null;
 };
 
+class ProfileLinkConflict extends Error {}
+
 export class LegacyEmailVerificationRequired extends Error {
   constructor() {
     super("Verify your email before accessing an existing workspace.");
@@ -41,7 +43,9 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
   if (emailMatch) {
     if (emailMatch.authUserId === authUser.id) return emailMatch.id;
     if (emailMatch.authUserId !== null) {
-      throw new Error("This email is already linked to another Neon Auth account.");
+      throw new ProfileLinkConflict(
+        "This email is already linked to another Neon Auth account.",
+      );
     }
     if (authUser.emailVerified !== true) throw new LegacyEmailVerificationRequired();
 
@@ -65,7 +69,7 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
       .where(and(eq(user.id, emailMatch.id), eq(user.authUserId, authUser.id)))
       .limit(1);
     if (winner) return winner.id;
-    throw new Error("Could not link this profile to the signed-in account.");
+    throw new ProfileLinkConflict("Could not link this profile to the signed-in account.");
   }
 
   const [createdUser] = await db
@@ -92,4 +96,19 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
   if (racedUser) return racedUser.id;
 
   throw new Error("Could not provision an application profile for this account.");
+}
+
+/** Translate only expected account states. Infrastructure errors must surface. */
+export async function resolveApplicationProfile(authUser: NeonAuthUser) {
+  try {
+    return { ok: true, userId: await getApplicationUserId(authUser) } as const;
+  } catch (error) {
+    if (error instanceof LegacyEmailVerificationRequired) {
+      return { ok: false, error: "email_verification_required" } as const;
+    }
+    if (error instanceof ProfileLinkConflict) {
+      return { ok: false, error: "profile_link_conflict" } as const;
+    }
+    throw error;
+  }
 }

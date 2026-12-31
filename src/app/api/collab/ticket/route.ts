@@ -1,6 +1,6 @@
 import { canEdit, isUuid } from "@/lib/workspaces/access";
 import { getAuth } from "@/lib/auth/server";
-import { getApplicationUserId } from "@/lib/auth/profile";
+import { resolveApplicationProfile } from "@/lib/auth/profile";
 import {
   createCollabTicket,
   TICKET_TTL_SECONDS,
@@ -34,7 +34,11 @@ export async function POST(request: Request) {
   }
 
   // Membership check: only workspace members may open a room for the document.
-  const userId = await getApplicationUserId(session.user);
+  const profile = await resolveApplicationProfile(session.user);
+  if (!profile.ok) {
+    return Response.json({ error: profile.error }, { status: 403 });
+  }
+  const { userId } = profile;
   const doc = await getDocumentForUser(userId, documentId);
   if (!doc) {
     return Response.json({ error: "not_found" }, { status: 404 });

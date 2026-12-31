@@ -1,4 +1,4 @@
-import { getApplicationUserId } from "@/lib/auth/profile";
+import { resolveApplicationProfile } from "@/lib/auth/profile";
 import { getAuth } from "@/lib/auth/server";
 import { searchTerm } from "@/lib/documents/search";
 import { searchDocuments } from "@/lib/documents/search-server";
@@ -17,7 +17,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid_request" }, { status: 400 });
   }
 
-  const userId = await getApplicationUserId(session.user);
+  const profile = await resolveApplicationProfile(session.user);
+  if (!profile.ok) {
+    return Response.json({ error: profile.error }, { status: 403 });
+  }
+  const { userId } = profile;
   const matches = await searchDocuments(userId, body.workspaceId, query);
   return Response.json(
     { matches },
