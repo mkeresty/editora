@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { document } from "@/db/schema";
+import { document, workspaceMember } from "@/db/schema";
 import { captureRoom, loadRoom } from "@/lib/collaboration/room";
 import { workspaceFixture } from "@/lib/workspaces/test-fixture";
 
@@ -120,6 +120,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           })
           .where(eq(document.id, id));
       };
+      expect(await getGithubSyncStates(f.editor, f.workspaceId)).toEqual([]);
+      await stopGithubSync(f.editor, f.workspaceId, folder.id);
+      expect((await state())?.status).toBe("pending");
+      const nestedFolder = await connectGithubDirectory(
+        f.owner,
+        f.workspaceId,
+        "Nested",
+        {
+          repository,
+          repositoryId: "135",
+          branch: "main",
+          directory: "notes/guide",
+        },
+      );
+      await expect(
+        enableGithubSync(f.owner, f.workspaceId, nestedFolder.id, {
+          token,
+          expiresAt: null,
+        }),
+      ).rejects.toThrow(/Overlapping/);
       const first = await tick();
       expect(first.status).toBe("active");
       expect(first.linked).toHaveLength(2);
@@ -200,6 +220,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       expect(remote.has(nested)).toBe(false);
       expect(commit).toHaveBeenCalledTimes(writes);
 
+      await f.db
+        .update(workspaceMember)
+        .set({ role: "member" })
+        .where(eq(workspaceMember.userId, f.owner));
+      await edit(local.id, "While revoked");
+      await runGithubSync();
+      expect(commit).toHaveBeenCalledTimes(writes);
+      await f.db
+        .update(workspaceMember)
+        .set({ role: "owner" })
+        .where(eq(workspaceMember.userId, f.owner));
+      expect((await state())?.status).toBe("error");
       await stopGithubSync(f.owner, f.workspaceId, folder.id);
       await edit(local.id, "After stop");
       await runGithubSync();

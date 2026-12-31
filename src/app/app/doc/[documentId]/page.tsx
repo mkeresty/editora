@@ -35,6 +35,7 @@ export default async function DocumentPage({ params }: PageProps) {
         title: doc.title,
         contentMd: doc.contentMd,
         folderName: doc.folderName,
+        syncing: doc.syncing,
         authorName: doc.authorName,
         updatedAt: doc.updatedAt,
       }}

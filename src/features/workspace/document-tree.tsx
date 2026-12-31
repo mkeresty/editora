@@ -78,7 +78,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type TreeFolder = { id: string; name: string; connected?: boolean };
+export type TreeFolder = { id: string; name: string; connected?: boolean; syncing?: boolean };
 export type TreeDocument = {
   id: string;
   title: string;
@@ -165,6 +165,19 @@ export function DocumentTree({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const syncing = folders.some((folder) => folder.syncing);
+  useEffect(() => {
+    if (!syncing || pathname === "/app/github") return;
+    const refresh = () => {
+      if (!document.hidden) router.refresh();
+    };
+    const timer = window.setInterval(refresh, 45000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [syncing, pathname, router]);
   const [folderDialogFor, setFolderDialogFor] = useState<
     TreeFolder | "new" | null
   >(null);
@@ -375,7 +388,7 @@ function FolderNode({
       <div className="group/row relative">
         <CollapsibleTrigger
           render={
-            <SidebarMenuButton tooltip={folder.name} isActive={hasActiveDoc} />
+            <SidebarMenuButton tooltip={folder.syncing ? folder.name + " · GitHub auto-sync enabled" : folder.name} isActive={hasActiveDoc} />
           }
           className={NAV_ROW}
         >
@@ -581,7 +594,7 @@ function DocumentActionsMenu({
                       )
                     }
                   >
-                    {folder.name}
+                    {folder.name}{folder.syncing ? " · GitHub auto-sync" : ""}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>

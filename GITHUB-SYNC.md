@@ -1,12 +1,16 @@
 # GitHub sync options for Editora
 
-Research and proposed tickets, 2026-12-30. Automatic publishing is off. The only approved installation for this pilot is the sandbox.
+The opt-in two-way pilot supersedes the original research proposal below. Automatic publishing is off by default. The only approved installation for this pilot is the sandbox.
 
-## Current behavior
+## Two-way pilot
+
+The worker compares local Markdown, the linked Git blob and the current branch snapshot. A one-sided change travels to the unchanged side. Matching content advances the baseline. Divergent versions and missing counterparts require review. A conditional commit checks the current branch head, and a durable first-publication record recovers uncertain commit responses. The worker waits for five seconds of quiet before sending changes. Each pass reads up to ten changed files and sends up to ten notes in a batch. Use fewer than 500 regular, non-executable UTF-8 Markdown files of up to 512 KiB each. Nested paths appear as notes in one collection. There is no automatic rename or deletion. See [operations](DEPLOYMENT.md#automatic-folder-sync).
+
+## Manual mode
 
 An owner can connect several directories across repositories and choose multiple Markdown files to edit in a workspace. Folder refresh lists available paths and opens existing links without overwriting local drafts. An owner can import an existing Markdown file or explicitly publish a saved note to a new path on an existing branch. Each note has at most one linked destination. A workspace can use multiple authorized repositories. Editora stores an encrypted working copy and source mapping. Writers collaborate through Yjs. The room saves Markdown and Yjs state together. Neither typing nor closing a tab calls GitHub. Importing the same path again compares both versions. The owner connects a separate publisher, reviews the saved diff and approves a direct commit. An unrelated change to the branch also invalidates that review. See [publication code](src/lib/github/publish.ts) and [deployment notes](DEPLOYMENT.md#optional-github-app).
 
-## Product choices
+## Original research and alternatives
 
 | Mode | Behavior | Best use | Main risk |
 | --- | --- | --- | --- |

@@ -115,7 +115,7 @@ export function SyncStatus({
         {state.status === "error"
           ? "Check GitHub access. To reauthorize, stop sync and connect again."
           : state.status === "conflict"
-            ? "Stop sync and compare the affected files before resuming."
+            ? "Check the paths below. Missing files are preserved on the other side. For conflicting edits, make both copies identical to resume syncing that file."
             : "Sync continues after you end this browser session."}
       </p>
       {state.conflicts.length > 0 && (

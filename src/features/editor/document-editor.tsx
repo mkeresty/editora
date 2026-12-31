@@ -153,6 +153,7 @@ type DocumentEditorProps = {
     title: string;
     contentMd: string;
     folderName: string | null;
+    syncing?: boolean;
     authorName: string;
     updatedAt: Date;
     role: "owner" | "member" | "viewer";
@@ -905,6 +906,11 @@ function ReadyEditor({
             {initialDocument.folderName ? (
               <span className="rounded-full bg-muted px-2 py-1 font-semibold text-secondary-foreground">
                 {initialDocument.folderName}
+              </span>
+            ) : null}
+            {initialDocument.syncing ? (
+              <span title="Saved changes in this collection can be committed to GitHub automatically.">
+                GitHub auto-sync enabled
               </span>
             ) : null}
             <span>Owned by {initialDocument.authorName}</span>

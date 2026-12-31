@@ -355,6 +355,9 @@ test("automatic sync imports a folder, commits edits and pulls external changes 
   }).toPass({ timeout: 20000 });
   const setupHref = await setup.getAttribute("href");
   await intro.click();
+  await expect(
+    page.getByText("GitHub auto-sync enabled", { exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".tiptap-prose h1")).toHaveText("Starting point");
   await expect(page.locator(".tiptap-prose")).toBeEditable();
   await page.getByRole("button", { name: "Markdown source" }).click();

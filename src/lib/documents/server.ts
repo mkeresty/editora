@@ -16,6 +16,7 @@ export type FolderSummary = {
   id: string;
   name: string;
   connected?: boolean;
+  syncing?: boolean;
 };
 
 /** Throws when the user is not a member of the document's workspace. */
@@ -45,7 +46,7 @@ export async function listWorkspaceTree(userId: string, workspaceId: string) {
   await requireMembership(userId, workspaceId);
 
   const folders = (await db
-    .select({ id: folder.id, name: folder.name, connected: sql<boolean>`${folder.githubDirectory} is not null` })
+    .select({ id: folder.id, name: folder.name, connected: sql<boolean>`${folder.githubDirectory} is not null`, syncing: sql<boolean>`${folder.githubSync} is not null` })
     .from(folder)
     .where(eq(folder.workspaceId, workspaceId))
     .orderBy(asc(folder.position), asc(folder.createdAt))) satisfies FolderSummary[];
@@ -353,6 +354,7 @@ export async function getDocumentForUser(userId: string, documentId: string) {
       createdAt: document.createdAt,
       updatedAt: document.updatedAt,
       folderName: folder.name,
+      syncing: sql<boolean>`${folder.githubSync} is not null`,
       authorName: user.name,
     })
     .from(document)

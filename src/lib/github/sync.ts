@@ -31,6 +31,7 @@ type State = {
   linked: Link[];
   seen: string[];
   notify: string[];
+  failedReads?: string[];
   intents?: (Link & { blobSha: string })[];
   lease?: { id: string; until: number };
 };
@@ -267,12 +268,18 @@ async function prepare(s: State, d: GithubDirectory) {
       ? n.base !== blobSha && blob(n.contentMd) === n.base
       : !seen.has(path);
   });
+  // Unreadable blobs should not block later files in a large directory.
+  const retry = new Set(s.failedReads);
+  needed.sort((a, b) => Number(retry.has(a.path)) - Number(retry.has(b.path)));
   const reads = new Map<string, string>();
-  const failed = new Set<string>();
+  const failed = new Set(
+    needed.filter((f) => retry.has(f.path)).map((f) => f.path),
+  );
   await Promise.all(
     needed.slice(0, 10).map(async ({ path, blobSha }) => {
       try {
         reads.set(path, await syncRead(token, d.repository, path, blobSha));
+        failed.delete(path);
       } catch {
         failed.add(path);
       }
@@ -575,6 +582,7 @@ async function reconcile(
       links.set(w.path, w.id);
     }
   }
+  s.failedReads = [...failed];
   s.seen = [...seen];
   s.linked = Array.from(links, ([path, documentId]) => ({ path, documentId }));
   s.conflicts = [...conflicts];

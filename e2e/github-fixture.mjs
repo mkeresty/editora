@@ -31,10 +31,11 @@ function syncFile(path, text) {
     .digest("hex");
   return { path, text, sha };
 }
-const synced = [
+const initialSyncFiles = () => [
   syncFile("intro.md", "# Starting point"),
   syncFile("setup.md", "# Setup"),
 ];
+let synced = initialSyncFiles();
 const docsTree = "4".repeat(40);
 const docs = ["intro.md", "setup.markdown", "attachment.txt"].map(
   (name, i) => ({
@@ -71,6 +72,8 @@ globalThis.fetch = async function (input, options) {
       body.get("redirect_uri") !== process.env.GITHUB_APP_CALLBACK_URL
     )
       return reject();
+    // Separate browser projects share one Next server during --browser=all.
+    if (!publisher) synced = initialSyncFiles();
     return Response.json({
       access_token: publisher ? writer : reader,
       token_type: "bearer",
