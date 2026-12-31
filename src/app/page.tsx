@@ -1,183 +1,109 @@
-import {
-  ArrowRightIcon,
-  ArrowUpRightIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+import { buttonVariants } from "@/components/ui/button";
 import { getAuth } from "@/lib/auth/server";
+import { EditorPreview } from "./editor-preview";
 
 export const dynamic = "force-dynamic";
 
-const principles = [
-  {
-    index: "01",
-    title: "One clear page",
-    description:
-      "Start writing straight away. No projects, dashboards, or busy workspace to set up.",
-  },
-  {
-    index: "02",
-    title: "Markdown underneath",
-    description:
-      "The familiar format stays beneath every document, quietly keeping your work portable.",
-  },
-  {
-    index: "03",
-    title: "Simply shared",
-    description:
-      "Invite someone, write side by side, and always know who is in the document.",
-  },
-];
+export const metadata = {
+  title: "Write Markdown together · Editora",
+  description:
+    "Write and comment in real time with Editora. Sync a folder with GitHub or edit Markdown files without keeping a workspace copy.",
+};
 
 export default async function LandingPage() {
   const { data: session } = await getAuth().getSession();
   if (session?.user) redirect("/app");
 
   return (
-    <div className="min-h-svh overflow-hidden bg-background text-foreground">
-      <header className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between gap-6 px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3" aria-label="Editora home">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-primary font-heading text-xl text-primary-foreground">
+    <div className="mx-auto w-full max-w-[1180px] px-5 sm:px-10">
+      <header className="flex h-18 items-center justify-between border-b sm:h-21">
+        <Link
+          href="/"
+          className="flex items-center gap-2.5 font-heading text-2xl font-semibold tracking-tight"
+          aria-label="Editora home"
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-8 place-items-center rounded-full bg-primary text-xl font-normal text-primary-foreground"
+          >
             E
           </span>
-          <span className="font-heading text-2xl font-semibold tracking-tight">Editora</span>
+          Editora
         </Link>
-        <nav className="hidden items-center gap-8 text-sm text-muted-foreground md:flex" aria-label="Main navigation">
-          <a href="#why">Why Editora</a>
-          <a href="#principles">Principles</a>
-          <a href="mailto:hello@editora.sh">Contact</a>
-        </nav>
-        <div className="flex items-center gap-1.5">
+        <nav
+          className="flex items-center gap-3 text-sm sm:gap-6"
+          aria-label="Main"
+        >
+          <a href="#github" className="hidden hover:underline sm:inline">
+            GitHub sync
+          </a>
           <ThemeToggle />
-          <Button variant="ghost" className="hidden sm:inline-flex" render={<Link href="/sign-in" />} nativeButton={false}>
+          <Link className="py-3 font-medium hover:underline" href="/sign-in">
             Sign in
-          </Button>
-          <Button render={<Link href="/sign-up" />} nativeButton={false}>
-            Create a document
-            <ArrowRightIcon data-icon="inline-end" />
-          </Button>
-        </div>
+          </Link>
+        </nav>
       </header>
 
       <main>
-        <section className="mx-auto grid w-full max-w-7xl gap-14 px-6 pt-16 pb-20 lg:grid-cols-[minmax(0,0.9fr)_minmax(24rem,0.75fr)] lg:items-center lg:gap-16 lg:px-8 lg:pt-24 lg:pb-28">
-          <div className="flex max-w-3xl flex-col items-start">
-            <Badge variant="secondary" className="mb-7 h-6 gap-1.5 px-2.5 font-mono text-[0.7rem] tracking-[0.12em] uppercase">
-              <SparklesIcon data-icon="inline-start" />
-              Shared documents, native Markdown
-            </Badge>
-            <h1 className="max-w-3xl font-heading text-5xl leading-[0.95] font-medium tracking-[-0.045em] text-balance sm:text-7xl lg:text-[5.4rem]">
-              The simple way to write Markdown <em className="font-normal">together.</em>
-            </h1>
-            <p className="mt-8 max-w-xl text-lg leading-8 text-muted-foreground text-pretty">
-              Editora feels as natural as a shared document, with clean Markdown
-              underneath. Open a page, invite your people, and let the words do the work.
+        <section className="grid items-center gap-6 py-11 sm:py-16 lg:grid-cols-[1.45fr_1fr] lg:gap-14 lg:py-16">
+          <h1 className="font-heading text-[clamp(2.25rem,11vw,4.875rem)] lg:text-[min(6.4vw,4.875rem)] leading-[1.01] tracking-[-0.05em]">
+            Write Markdown
+            <br />
+            <em>together.</em>
+          </h1>
+          <div className="flex max-w-lg flex-col items-start gap-6">
+            <p className="text-lg leading-relaxed text-pretty">
+              Invite a teammate to edit and comment in real time. Connect a
+              GitHub folder and your changes sync both ways.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-3">
-              <Button size="lg" render={<Link href="/sign-up" />} nativeButton={false}>
-                Create a document
-                <ArrowRightIcon data-icon="inline-end" />
-              </Button>
-              <Button size="lg" variant="outline" render={<a href="#why" />} nativeButton={false}>
-                See how it works
-                <ArrowUpRightIcon data-icon="inline-end" />
-              </Button>
-            </div>
-            <p className="mt-6 font-mono text-xs text-muted-foreground">editora.sh — private beta</p>
+            <Link className={buttonVariants({ size: "lg" })} href="/sign-up">
+              Start writing
+              <ArrowRightIcon data-icon="inline-end" />
+            </Link>
           </div>
-
-          <HeroDocument />
         </section>
 
-        <section id="why" className="border-y border-border/80 bg-card/45">
-          <div className="mx-auto grid w-full max-w-7xl gap-10 px-6 py-14 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16 lg:px-8 lg:py-18">
+        <EditorPreview />
+
+        <section
+          id="github"
+          className="grid scroll-mt-6 gap-8 py-16 md:grid-cols-2 md:gap-14 md:py-24"
+        >
+          <h2 className="max-w-md font-heading text-4xl leading-[1.08] tracking-tight text-balance sm:text-5xl">
+            Where do your files live?
+          </h2>
+          <div className="flex flex-col gap-7 leading-relaxed">
             <div>
-              <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">Made for a shared page</p>
-              <h2 className="mt-4 max-w-sm font-heading text-4xl leading-tight tracking-[-0.035em] sm:text-5xl">
-                All the document. None of the workspace.
-              </h2>
+              <h3 className="mb-2 font-semibold">Shared workspace</h3>
+              <p className="text-muted-foreground">
+                Editora saves an encrypted copy so your team can write together
+                and review comments. Turn on GitHub sync to commit edits and
+                pull in changes even when the tab is closed.
+              </p>
             </div>
-            <div className="grid gap-7 sm:grid-cols-3">
-              {principles.map((principle) => (
-                <article key={principle.index} className="flex flex-col gap-3">
-                  <span className="font-mono text-xs text-muted-foreground">{principle.index}</span>
-                  <h3 className="font-heading text-2xl font-medium tracking-tight">{principle.title}</h3>
-                  <p className="text-sm leading-6 text-muted-foreground">{principle.description}</p>
-                </article>
-              ))}
+            <div>
+              <h3 className="mb-2 font-semibold">GitHub only</h3>
+              <p className="text-muted-foreground">
+                Open a Markdown file in an unsynced folder. Drafts stay in your
+                tab and saves go to GitHub. Editora processes the file without
+                storing a workspace copy. This mode is for solo editing.
+              </p>
             </div>
           </div>
-        </section>
-
-        <section id="principles" className="mx-auto flex w-full max-w-7xl flex-col items-center px-6 py-20 text-center lg:px-8 lg:py-28">
-          <p className="mt-6 max-w-2xl font-heading text-3xl leading-tight tracking-[-0.03em] sm:text-4xl">
-            Write together with the ease of Google Docs, and keep every page as readable, portable Markdown.
-          </p>
-          <Button variant="link" className="mt-5" render={<Link href="/sign-up" />} nativeButton={false}>
-            Create your first page
-            <ArrowRightIcon data-icon="inline-end" />
-          </Button>
         </section>
       </main>
 
-      <footer className="border-t border-border/80">
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-6 py-7 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between lg:px-8">
-          <span className="font-heading text-lg text-foreground">Editora</span>
-          <span>A calm shared home for Markdown.</span>
-          <a href="mailto:hello@editora.sh" className="font-mono text-xs">hello@editora.sh</a>
-        </div>
+      <footer className="flex items-center justify-between border-t py-7 text-sm">
+        <span className="font-heading text-xl">Editora</span>
+        <a href="mailto:hello@editora.sh" className="hover:underline">
+          hello@editora.sh
+        </a>
       </footer>
     </div>
-  );
-}
-
-function HeroDocument() {
-  return (
-    <Card className="relative bg-card/90 shadow-xl shadow-foreground/5 ring-border">
-      <CardHeader className="border-b border-border/80">
-        <div className="flex items-center gap-2 font-mono text-xs tracking-[0.12em] text-muted-foreground uppercase">
-          <span className="size-1.5 rounded-full bg-status-online" />
-          Shared document
-        </div>
-        <CardTitle className="mt-4 text-3xl">Project brief</CardTitle>
-        <CardDescription>Shared with Ada, Miko, and you</CardDescription>
-        <CardAction>
-          <Badge variant="secondary">Saved</Badge>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="py-8">
-        <div className="font-heading text-2xl leading-tight">Overview</div>
-        <p className="mt-4 leading-7 text-muted-foreground">
-          We are making space for a clearer way to share plans, drafts, and decisions.
-        </p>
-        <blockquote className="mt-6 border-l-2 border-callout-border pl-4 font-heading text-xl leading-snug text-callout-foreground">
-          “Keep the document simple enough for the thought to stay in view.”
-        </blockquote>
-        <Separator className="my-6" />
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="size-2 rounded-full bg-presence-1" />
-          Ada is writing here
-        </div>
-      </CardContent>
-      <CardFooter className="justify-between gap-3 text-xs text-muted-foreground">
-        <span>3 people editing</span>
-        <span>Markdown underneath</span>
-      </CardFooter>
-    </Card>
   );
 }
