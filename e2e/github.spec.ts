@@ -192,6 +192,9 @@ test("publish a saved note in a new folder and compare the resulting link", asyn
   await page.getByRole("menuitem", { name: "GitHub", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitHub" }).click();
   await page.getByRole("button", { name: "Connect publisher" }).click();
+  // The reader page already has a Connect folder button. Wait for the
+  // publisher callback before interacting with the replacement page.
+  await expect(page.getByText(/Publisher connected\./)).toBeVisible();
   await page
     .getByRole("button", { name: "Connect folder", exact: true })
     .click();

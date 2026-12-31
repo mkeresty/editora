@@ -2,7 +2,7 @@
 
 import { FolderGit2Icon } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +33,8 @@ import { GithubImportForm } from "./import-form";
 
 type Destination = { repository: string; branch: string; path: string };
 
+const subscribeToHydration = () => () => {};
+
 export function GithubDirectories({
   workspaceId,
   connections,
@@ -50,6 +52,11 @@ export function GithubDirectories({
   preferredFolderId?: string;
   notes?: { id: string; title: string }[];
 }) {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const [folderId, setFolderId] = useState(preferredFolderId);
   const [connecting, setConnecting] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -121,7 +128,7 @@ export function GithubDirectories({
             <Button
               type="button"
               variant="outline"
-              disabled={pending}
+              disabled={!hydrated || pending}
               aria-expanded={connecting}
               onClick={() => {
                 setConnecting(!connecting);
