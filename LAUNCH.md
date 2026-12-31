@@ -6,7 +6,9 @@ This tracker covers the public beta of [Editora](https://editora.sh). The GitHub
 
 ### 2026-12-31 · P0 concurrent GitHub edits
 
-Automatic folder sync now merges independent edits and provides owner review for overlapping changes. This requires an existing folder grant and document history. Acceptance covers an open room with two editors, automatic publication, both original versions in encrypted history, stale draft recovery, and access revocation. The two-user Chromium test uses the GitHub fixture. All 722 unit and integration tests passed.
+Automatic folder sync now merges independent edits and provides owner review for overlapping changes. This requires an existing folder grant and document history. Acceptance covers an open room with two editors, automatic publication, both original versions in encrypted history, stale draft recovery, and access revocation. Two-user Chromium and Firefox tests passed with the GitHub fixture. All 722 unit and integration tests passed.
+
+Production verification passed on editora.sh at 9cebee1. In the integration sandbox, independent city and day changes appeared together in an open Chrome document and published automatically (9bcd015). Competing edits to the city paused the file. Both version buttons worked, a custom resolution reached the open editor without reloading and the worker published it (a751fb4). The folder returned to active. The synthetic merge-check.md remains in the sandbox for repeat tests.
 
 ## Release status
 
