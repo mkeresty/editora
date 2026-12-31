@@ -14,7 +14,8 @@ export async function GET(request: Request) {
     assertContentKey();
     // Resolve the launch schema and access rights without reading user rows.
     await db.execute(sql`select 'viewer'::workspace_role, d.ydoc_state,
-      c.mention_read_at, u.email_lookup from document d, comment_message c, "user" u limit 0`);
+      c.mention_read_at, u.email_lookup, g.identity_lookup, t.suggestion, t.decision
+      from document d, comment_message c, "user" u, github_source g, comment_thread t limit 0`);
     return Response.json({ protocol: 1 }, { headers });
   } catch {
     return new Response(null, { status: 503, headers });

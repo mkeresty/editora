@@ -1,8 +1,7 @@
 import "server-only";
 
-import { MAX_QUOTE_LENGTH } from "@/lib/comments/types";
+import { MAX_QUOTE_LENGTH, MAX_SUGGESTION_LENGTH } from "@/lib/comments/types";
 
-const MAX_REPLACEMENT_LENGTH = 2_000;
 // Accommodates even a fully JSON-escaped replacement, including its envelope.
 const MAX_RESPONSE_BYTES = 16 * 1024;
 
@@ -108,7 +107,7 @@ async function readReplacement(response: Response, signal: AbortSignal) {
     Array.isArray(data) ||
     Object.keys(data).length !== 1 ||
     !("replacement" in data) ||
-    !validText(data.replacement, MAX_REPLACEMENT_LENGTH)
+    !validText(data.replacement, MAX_SUGGESTION_LENGTH)
   )
     throw new Error();
   return data.replacement;

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { BrowserEditor } from "@/features/editor/browser-editor";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { getDocumentForUser } from "@/lib/documents/server";
+import { copyeditHostFor } from "@/lib/suggestions/access";
 
 type PageProps = { params: Promise<{ documentId: string }> };
 
@@ -28,6 +29,7 @@ export default async function DocumentPage({ params }: PageProps) {
       document={{
         id: doc.id,
         role: doc.role,
+        suggestionHost: copyeditHostFor(doc),
         title: doc.title,
         contentMd: doc.contentMd,
         folderName: doc.folderName,

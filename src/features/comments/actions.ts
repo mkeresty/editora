@@ -4,13 +4,18 @@ import { getAuth } from "@/lib/auth/server";
 import { getApplicationUserId } from "@/lib/auth/profile";
 import {
   createThreadForUser,
+  createSuggestionForOwner,
+  decideSuggestionForUser,
   listMentionCandidatesForUser,
   listThreadsForUser,
   replyToThreadForUser,
   setThreadResolvedForUser,
 } from "@/lib/comments/server";
 import type { CommentAnchor, CommentResult, Thread } from "@/lib/comments/types";
-import { CommentInputError } from "@/lib/comments/validation";
+import { CommentInputError, validateAnchor } from "@/lib/comments/validation";
+import { getDocumentForUser } from "@/lib/documents/server";
+import { copyeditHostFor } from "@/lib/suggestions/access";
+import { requestCopyedit } from "@/lib/suggestions/provider";
 
 async function withUser<T = unknown>(
   work: (userId: string) => Promise<CommentResult<T>>,
@@ -75,6 +80,41 @@ export async function setThreadResolvedAction(
 ) {
   return withUser(async (userId) => {
     await setThreadResolvedForUser(userId, documentId, threadId, resolved);
+    return { ok: true };
+  });
+}
+
+export async function requestSuggestionAction(
+  documentId: string,
+  anchor: CommentAnchor,
+  disclosedHost: string | null | undefined,
+) {
+  return withUser(async (userId) => {
+    validateAnchor(anchor);
+    const doc = await getDocumentForUser(userId, documentId);
+    const host = copyeditHostFor(doc);
+    if (!host || disclosedHost !== host) {
+      return { ok: false, error: "Copyediting is unavailable. Refresh the document and try again." };
+    }
+    // No database lock spans the network request. The insert rechecks ownership.
+    let replacement: string;
+    try {
+      replacement = await requestCopyedit(anchor.quote);
+    } catch {
+      return { ok: false, error: "No copyedit was returned. Your text is unchanged." };
+    }
+    await createSuggestionForOwner(userId, documentId, anchor, replacement);
+    return { ok: true };
+  });
+}
+
+export async function decideSuggestionAction(
+  documentId: string,
+  threadId: string,
+  decision: "approved" | "dismissed",
+) {
+  return withUser(async (userId) => {
+    await decideSuggestionForUser(userId, documentId, threadId, decision);
     return { ok: true };
   });
 }

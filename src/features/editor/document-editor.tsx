@@ -153,6 +153,7 @@ type DocumentEditorProps = {
     authorName: string;
     updatedAt: Date;
     role: "owner" | "member" | "viewer";
+    suggestionHost: string | null;
   };
   user: { id: string; name: string };
 };
@@ -776,6 +777,7 @@ function ReadyEditor({
           </Button>
           {editor ? (
             <Discussions documentId={initialDocument.id} editor={editor}
+              suggestionHost={initialDocument.suggestionHost}
               provider={collab.provider} canEdit={canEdit} source={isSourceMode} />
           ) : null}
           <HistoryDialog
