@@ -135,8 +135,8 @@ export function MemberList({ workspaceId }: { workspaceId: string }) {
                           void changeAccess(member, next);
                       }}
                     >
-                      <DropdownMenuRadioItem value="member">Editor</DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="viewer">Viewer</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem closeOnClick value="member">Editor</DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem closeOnClick value="viewer">Viewer</DropdownMenuRadioItem>
                     </DropdownMenuRadioGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
