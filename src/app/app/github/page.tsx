@@ -66,9 +66,9 @@ export default async function GithubPage({
           {workspace && (
             <>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Everyone in <strong>{workspace.name}</strong> will be able to
-                read the imported copy, including people without repository
-                access.
+                When you import a file, everyone in{" "}
+                <strong>{workspace.name}</strong> will be able to read the
+                imported copy, including people without repository access.
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 By default, Editora autosaves only to this workspace.{" "}
@@ -117,6 +117,25 @@ export default async function GithubPage({
               <strong>{connected ? "Connect folder" : "Connect GitHub"}</strong>
               .
             </p>
+          </section>
+        )}
+        {workspace && (
+          <section
+            aria-label="Personal editing"
+            className="flex flex-col items-start gap-2 border-y py-5 text-sm"
+          >
+            <h2 className="font-medium">Edit without importing</h2>
+            <p className="leading-relaxed text-muted-foreground">
+              Keep Markdown in GitHub and drafts in this browser tab. Editora
+              handles requests without saving a workspace copy. Existing syncs
+              continue separately.
+            </p>
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href={`/app/github/direct?workspaceId=${workspace.id}`}
+            >
+              GitHub only
+            </Link>
           </section>
         )}
         {workspace && (connected || syncStates.length > 0) && (

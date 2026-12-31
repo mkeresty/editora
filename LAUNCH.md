@@ -176,6 +176,18 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | GH-P1 · Public scope | GH-S4 | Implemented. Standalone wildcards support all owners and authorized repositories. Keep explicit allowlists and disabled modes. Check membership, repository identity and installation rights on each pass. |
 | GH-P2 · Owner setup | GH-P1 | Implemented. Display installation links with no workspace data, explain repository selection and organization approval, and retain explicit consent for each synchronized folder. |
 | GH-P3 · Shared queue | GH-S3 | PostgreSQL regression passed. A workspace with 97 folders does not exclude an independent owner. Three concurrent workspaces maximum and one worker per workspace per poll. |
-| GH-P4 · Release | GH-P1–3 | Public access requires two publicly installable registrations, verified install links and public production scopes. GitHub account confirmation pending. Verify with fresh owner sessions. No new permissions on existing owner repositories. |
+| GH-P4 · Release | GH-P1–3 | Public access requires two publicly installable registrations, verified install links and public production scopes. Live. Both public App IDs and read/write permissions matched GitHub. Production deployment editora-407y4ry58 passed a two-owner Chromium check of the install URLs, OAuth redirects and cross-workspace denial. Removed both synthetic identities. A second independent GitHub account installation remains unverified. No new permissions on existing owner repositories. |
 
 The integrated build, lint and 658 automated checks passed. Two isolated browser sessions using the GitHub fixture could connect their own authorized repositories. A cross-workspace consent attempt and a request for a repository outside the user's installation were both denied. The production probe now verifies anonymous sync requests fail.
+
+## GitHub-only editing · 2026-12-31
+
+| Ticket | Dependencies | Acceptance and evidence |
+| --- | --- | --- |
+| GH-D1 · Personal file access | GH-P1, GH-P2 | Route limits requests to the owner, selected installation, regular Markdown and same origin. Read and commit without creating a document, folder, history or background grant. Require the expected file revision and branch head. |
+| GH-D2 · Storage choice | GH-D1 | Make GitHub only available before importing. Explain temporary processing, local recovery and existing syncs. Require explicit consent for automatic commits. Keep conflicting edits recoverable. |
+| GH-D3 · Release | GH-D1, GH-D2 | Verify exact Markdown, manual and automatic commits, stale drafts, owner isolation and zero new workspace content rows. Verify production setup and access boundaries. |
+
+The GitHub-only editor uses the existing signed-in account, owner check and short-lived encrypted browser cookies. File contents pass through Editora over TLS and are excluded from application storage. Do not add payload logging, analytics or request capture to this route. The choice applies to the file opened here. It does not migrate or delete existing hosted copies or cancel existing syncs. Existing workspace editing remains the mode for multiplayer, search, comments and background sync.
+
+GH-D1 and GH-D2 implemented. GH-D3 local verification passed the production build, lint, 669 checks with local PostgreSQL and all eight GitHub browser journeys. Chromium and Firefox both verified same-tab reload recovery, a separate tab reading the original file, automatic and manual saves, conflict preservation, and zero document and folder rows. Browser writes used the GitHub fixture. The release check uses two fresh production owners to verify the disclosure and denial of missing grants and foreign workspace requests.

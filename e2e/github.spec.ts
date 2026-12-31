@@ -507,13 +507,15 @@ test("GitHub only saves without a hosted copy and preserves conflicting drafts i
   }
   await signUp(page, "Personal editor");
   await page.getByRole("link", { name: "Import from GitHub" }).click();
-  await page.getByRole("button", { name: "Connect GitHub" }).click();
-  await page.getByRole("button", { name: "Connect publisher" }).click();
-  await expect(page.getByText(/Publisher connected\./)).toBeVisible();
-  const workspaceId = new URL(page.url()).searchParams.get("workspaceId")!;
-  expect(workspaceId).toBeTruthy();
   await page.getByRole("link", { name: "GitHub only", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/github\/direct\?/);
+  const workspaceId = new URL(page.url()).searchParams.get("workspaceId")!;
+  expect(workspaceId).toBeTruthy();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await page.getByRole("button", { name: "Connect publisher" }).click();
+  await expect(
+    page.getByRole("heading", { name: "GitHub only" }),
+  ).toBeVisible();
   const route = "/app/github/direct/file";
   const openFile = async (tab: Page) => {
     await tab
@@ -541,6 +543,9 @@ test("GitHub only saves without a hosted copy and preserves conflicting drafts i
   try {
     const localDraft = "# Unpublished changes";
     await source.fill(localDraft);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.reload();
+    await expect(await openFile(page)).toHaveValue(localDraft);
     await other.goto(page.url());
     const peer = await openFile(other);
     await expect(peer).toHaveValue("# Personal note");

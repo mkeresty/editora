@@ -52,6 +52,7 @@ export async function POST(request: Request) {
       state,
       verifier,
       syncFolderId,
+      direct: !sync && form?.get("direct") === "yes",
     });
 
     const authorize = new URL("https://github.com/login/oauth/authorize");

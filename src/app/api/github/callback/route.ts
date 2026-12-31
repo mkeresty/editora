@@ -17,7 +17,10 @@ export async function GET(request: Request) {
   if (!config)
     return Response.json({ error: "authorization" }, { status: 503 });
 
-  const destination = new URL("/app/github", config.callback);
+  const destination = new URL(
+    pending?.direct ? "/app/github/direct" : "/app/github",
+    config.callback,
+  );
   if (pending) destination.searchParams.set("workspaceId", pending.workspaceId);
   function redirect(success = false) {
     if (!success) destination.searchParams.set("error", "authorization");

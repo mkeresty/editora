@@ -585,3 +585,34 @@ describe("automatic folder sync consent", () => {
       );
   });
 });
+
+it.each(["read", "publish"])(
+  "returns %s consent to the private editor using only sealed state",
+  async (purpose) => {
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_ID", "writer");
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_SECRET", "writer-secret");
+    const fields = new URLSearchParams({
+      workspaceId: workspace,
+      direct: "yes",
+    });
+    if (purpose === "publish") fields.set("purpose", purpose);
+    const auth = location(
+      await POST(
+        new Request(app + "/api/github/connect", {
+          method: "POST",
+          headers: { origin: app },
+          body: fields,
+        }),
+      ),
+    );
+    expect(auth.searchParams.has("direct")).toBe(false);
+    const url = new URL(callback);
+    url.searchParams.set("code", "code");
+    url.searchParams.set("state", auth.searchParams.get("state")!);
+    url.searchParams.set("next", "https://untrusted.example");
+    expect((await callbackRequest(url)).href).toBe(
+      app + "/app/github/direct?workspaceId=" + workspace,
+    );
+    expect(mocks.enableSync).not.toHaveBeenCalled();
+  },
+);
