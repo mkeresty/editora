@@ -21,6 +21,8 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | --- | --- | --- | --- | --- |
 | ARCH-1 Shared contract | P0 | Done | — | Record role, room, persistence and navigation contracts before implementation. Assign disjoint worktrees. |
 | ACL-1 Access boundary | P0 | Verified locally | ARCH-1 | Add viewer migration. Reject foreign or missing document and folder IDs and all viewer mutations. Demonstrate owner and editor success against PostgreSQL. |
+| AUTH-1 Account linking | P0 | In progress | ARCH-1 | An unverified Neon identity cannot claim an older account. Offer a recovery path and prove only one concurrent verified claim wins. |
+| ACL-2 Manage access | P0 | In progress | ACL-1, SHARE-1, MP-2 | Owners can change or remove non-owner memberships. Deny writes after removal. Renew live grants, disconnect on role change or expiry and never replay edits under a different identity. |
 | SHARE-1 Invitations | P0 | Verified locally | ACL-1 | Only owners issue or rotate editor and viewer links. Concurrent requests agree. Rotated links fail and existing roles survive redemption. |
 | WS-1 Shared workspaces | P0 | Verified locally | ACL-1, SHARE-1 | Explicitly join and switch. Deep links, tree, recents and creations target the displayed workspace. Reload preserves the selection. Hide viewer write commands. |
 | MP-1 Realtime client | P0 | Verified locally | ARCH-1, MP-2 | Show authenticated peers and selections, bind once after sync, reconnect with pending edits, expose failures and retry. Show saved only for durable changes. |
@@ -31,13 +33,14 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | OPS-2 Staging verification | P0 | Pending environment | OPS-1 | Verify real Neon login, OAuth redirect and signed cookies on the approved host. Run cold-start, connection loss and restore checks in staging with service logs and alerts. |
 | SEARCH-1 Discovery | P1 | Verified locally | WS-1 | Keyboard palette returns scoped title and content matches with bounded results. Ignore stale replies and exclude other workspaces. |
 | HIST-1 Revisions | P1 | Verified locally | ACL-1, MP-2 | Save meaningful attributed versions and list them in order. Preserve prior versions and prevent duplicate numbers on concurrent saves. |
-| HIST-2 Review and restore | P1 | In progress | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
-| TALK-1 Discussions | P1 | In progress | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
-| TALK-2 Mentions | P1 | Open | TALK-1 | Resolve workspace identities, notify once per mention and exclude users who lost access. |
+| HIST-2 Review and restore | P1 | Verified locally | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
+| TALK-1 Discussions | P1 | Verified locally | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
+| TALK-2 Mentions | P1 | Verified locally | TALK-1 | Resolve workspace identities, notify once per mention and exclude users who lost access. |
+| PORT-1 Local import | P1 | In progress | ACL-1, HIST-1 | Import a UTF-8 .md or .markdown file up to 512 KiB as a new document. Preserve version one. Retain images and tables through live editing. |
 | GIT-1 Repository import | P1 | Open | ACL-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
 | GIT-2 Publishing | P1 | Open | GIT-1, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
 | AI-1 Suggestions | P1 | Open | HIST-2, MP-1 | Identify an agent separately, constrain scope, present proposed changes and apply only approved edits with attribution. |
-| ACT-1 Activity | P2 | Open | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
+| ACT-1 Activity | P2 | In progress | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
 | GUEST-1 Guest access | P2 | Open | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
 
 ## Shared interfaces and decisions
@@ -54,3 +57,4 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 - Staging credentials and the public domain transition have not been verified. Hosted OAuth and production deployment remain separate release checks.
 - 2026-12-30 — Integrated ACL, role-specific invites, switching, realtime server and editor, bounded search and attributed revision storage. The first integrated PostgreSQL and socket suite passed 145 tests. Twelve Chromium journeys passed with the local auth fixture. The first two-writer run exposed platform-dependent caret placement in the test. Targeting the paragraph explicitly fixed the assertion.
 - 2026-12-30 — A second work cycle covers review and restore, responsive controls, and quoted discussions. Applied the additive thread migration on the test database. Comments attach to paired Yjs relative positions, with a unique quote fallback for solo documents. Viewers can read threads.
+- 2026-12-30 — Integrated restore, discussions, mentions, inbox, account linking and local Markdown import. Browser checks passed for peer restore, narrower screens, offline title convergence, thread replies, unread links, viewer controls and file selection. Import round-trip review found an image-only paragraph failure and dropped tables. The realtime worktree is handling both. The access worktree is adding membership management. The workspace worktree is implementing scoped activity.
