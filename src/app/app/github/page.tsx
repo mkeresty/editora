@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { disconnectGithub } from "@/features/github/actions";
-import { GithubImportForm } from "@/features/github/import-form";
+import { GithubDirectories } from "@/features/github/directories";
+import { listGithubDirectories } from "@/lib/github/directories";
 import {
   githubConfig,
   githubConfigured,
@@ -18,7 +19,7 @@ export default async function GithubPage({
   searchParams,
 }: PageProps<"/app/github">) {
   const { userId, workspaces } = await getWorkspaceContext();
-  const { workspaceId, error } = await searchParams;
+  const { workspaceId, folderId, error } = await searchParams;
   if (
     !githubConfigured(typeof workspaceId === "string" ? workspaceId : undefined)
   )
@@ -103,8 +104,12 @@ export default async function GithubPage({
                     </Button>
                   </form>
                 ))}
-              <GithubImportForm
+              <GithubDirectories
                 key={workspace.id}
+                connections={await listGithubDirectories(userId, workspace.id)}
+                preferredFolderId={
+                  typeof folderId === "string" ? folderId : undefined
+                }
                 workspaceId={workspace.id}
                 notes={
                   canPublish
