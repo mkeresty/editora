@@ -49,7 +49,9 @@ export function DraftRecovery({
       "editora-draft-" + crypto.getRandomValues(new Uint32Array(4)).join("-"),
   );
   const [drafts, setDrafts] = useState<Recovered[]>([]);
-  const [state, setState] = useState<"idle" | "local" | "unavailable">("idle");
+  const [state, setState] = useState<
+    "idle" | "unavailable" | { title: string; markdown?: string }
+  >("idle");
   const [open, setOpen] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,11 +89,14 @@ export function DraftRecovery({
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let generation = 0;
     function enqueue(task: () => Promise<void>, result: "idle" | "local") {
+      const current = ++generation;
       queue.current = queue.current
         .then(task)
         .then(() => {
-          if (active) setState(result);
+          if (active && current === generation && !timer)
+            setState(result === "local" ? { title, markdown } : "idle");
         })
         .catch(() => {
           if (active) setState("unavailable");
@@ -115,7 +120,10 @@ export function DraftRecovery({
     }
     function schedule() {
       // Rate-limit serialization of large rooms while keys repeat.
-      timer ??= setTimeout(capture, 150);
+      if (!timer) {
+        setState("idle");
+        timer = setTimeout(capture, 150);
+      }
     }
     function flush() {
       if (timer) capture();
@@ -178,9 +186,13 @@ export function DraftRecovery({
 
   return (
     <>
-      {pending && offline && state === "local" && (
-        <span role="status">Draft on device</span>
-      )}
+      {pending &&
+        offline &&
+        typeof state === "object" &&
+        state.title === title &&
+        state.markdown === markdown && (
+          <span role="status">Draft on device</span>
+        )}
       {pending && state === "unavailable" && (
         <span role="status">
           Local recovery unavailable. Keep this tab open.
