@@ -4,7 +4,11 @@ export type SaveStatus = "saved" | "dirty" | "saving" | "error";
 /** Serialize saves and only write fields this editor actually changed. */
 export class DocumentSaves {
   private changes: Fields = {};
-  private saving = false;
+  private inFlight: Fields | null = null;
+  private request: Promise<void> | null = null;
+  private status: SaveStatus = "saved";
+  private listeners = new Set<() => void>();
+  savedAt: Date | null = null;
 
   constructor(
     private readonly documentId: string,
@@ -12,11 +16,27 @@ export class DocumentSaves {
     private readonly persist: (
       fields: Fields & { documentId: string },
     ) => Promise<{ ok: boolean }>,
-    private readonly notify: (status: SaveStatus) => void,
   ) {}
 
   get dirty() {
-    return this.saving || Object.keys(this.changes).length !== 0;
+    return this.inFlight !== null || Object.keys(this.changes).length !== 0;
+  }
+
+  get pending() {
+    return { ...this.inFlight, ...this.changes };
+  }
+
+  getStatus = () => this.status;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private notify(status: SaveStatus) {
+    this.status = status;
+    if (status === "saved") this.savedAt = new Date();
+    for (const listener of this.listeners) listener();
   }
 
   edit(change: Fields) {
@@ -28,12 +48,20 @@ export class DocumentSaves {
     if (this.dirty) this.notify("dirty");
   }
 
-  async flush() {
-    if (this.saving || !this.dirty) return;
-    this.saving = true;
+  flush(): Promise<void> {
+    if (this.request) return this.request;
+    if (!this.dirty) return Promise.resolve();
+    this.request = this.drain().finally(() => {
+      this.request = null;
+    });
+    return this.request;
+  }
+
+  private async drain() {
     this.notify("saving");
     while (Object.keys(this.changes).length) {
       const snapshot = this.changes;
+      this.inFlight = snapshot;
       this.changes = {};
       try {
         const result = await this.persist({
@@ -43,12 +71,12 @@ export class DocumentSaves {
         if (!result.ok) throw new Error("Save failed");
       } catch {
         this.changes = { ...snapshot, ...this.changes };
-        this.saving = false;
+        this.inFlight = null;
         this.notify("error");
         return;
       }
     }
-    this.saving = false;
+    this.inFlight = null;
     this.notify("saved");
   }
 }

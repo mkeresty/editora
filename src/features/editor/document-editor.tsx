@@ -31,7 +31,7 @@ import {
   Share2Icon,
   DownloadIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import {
@@ -97,6 +97,7 @@ import {
   ToggleGroupItem,
 } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { formatShortcut, getShortcut, matchesShortcut } from "@/lib/shortcuts/registry";
 import {
   formatRelativeTime,
   readingTimeMinutes,
@@ -186,6 +187,7 @@ function Room(props: DocumentEditorProps) {
 // A source draft cannot be safely applied while disconnected. Keep it in
 // memory when navigating within the app and recheck its base on return.
 const interruptedDrafts = new Map<string, SourceDraft>();
+const interruptedWrites = new Map<string, DocumentSaves>();
 
 function ReadyEditor({
   document: initialDocument,
@@ -196,16 +198,13 @@ function ReadyEditor({
   const collaborative = collab.enabled;
   const canEdit = !collab.readOnly;
   const draftKey = JSON.stringify([user.id, initialDocument.id]);
-  const [title, setTitle] = useState(initialDocument.title);
-  const [apiStatus, setApiStatus] = useState<SaveStatus>("saved");
-  const [apiSavedAt, setApiSavedAt] = useState<Date | null>(null);
-  const [saves] = useState(() => new DocumentSaves(
-    initialDocument.id, collaborative, saveDocumentAction,
-    (next) => {
-      setApiStatus(next);
-      if (next === "saved") setApiSavedAt(new Date());
-    },
-  ));
+  const [saves] = useState(() =>
+    (canEdit ? interruptedWrites.get(draftKey) : undefined) ??
+    new DocumentSaves(initialDocument.id, collaborative, saveDocumentAction),
+  );
+  const apiStatus = useSyncExternalStore(saves.subscribe, saves.getStatus, saves.getStatus);
+  const apiSavedAt = saves.savedAt;
+  const [title, setTitle] = useState(() => saves.pending.title ?? initialDocument.title);
   const [viewMode, setViewMode] = useState<"write" | "read">(canEdit ? "write" : "read");
   const [restored] = useState(() => canEdit ? interruptedDrafts.get(draftKey) : undefined);
   const [isSourceMode, setIsSourceMode] = useState(Boolean(restored));
@@ -269,7 +268,7 @@ function ReadyEditor({
       // In collaborative mode the Yjs fragment is the initial content.
       ...(collaborative
         ? {}
-        : { content: initialDocument.contentMd, contentType: "markdown" as const }),
+        : { content: saves.pending.contentMd ?? initialDocument.contentMd, contentType: "markdown" as const }),
       immediatelyRender: false,
       editable: canEdit && viewMode === "write" && !isSourceMode,
     editorProps: {
@@ -361,12 +360,22 @@ function ReadyEditor({
   const flushRef = useRef(flushSave);
   useLayoutEffect(() => { flushRef.current = flushSave; }, [flushSave]);
   useLayoutEffect(() => {
+    if (initialDocument.role === "viewer") return;
     interruptedDrafts.delete(draftKey);
+    interruptedWrites.delete(draftKey);
     return () => {
-      void flushRef.current();
+      const request = flushRef.current();
       if (draftRef.current?.dirty) interruptedDrafts.set(draftKey, draftRef.current);
+      if (saves.dirty) {
+        interruptedWrites.set(draftKey, saves);
+        void request.then(() => {
+          if (!saves.dirty && interruptedWrites.get(draftKey) === saves) {
+            interruptedWrites.delete(draftKey);
+          }
+        });
+      }
     };
-  }, [draftKey]);
+  }, [draftKey, initialDocument.role, saves]);
 
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -625,7 +634,7 @@ function ReadyEditor({
   // ⌘/Ctrl+S flushes the pending save.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      if (matchesShortcut(event, getShortcut("save"))) {
         event.preventDefault();
         void flushSave();
       }
@@ -648,7 +657,7 @@ function ReadyEditor({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-workspace">
+    <div className="@container flex h-full min-h-0 min-w-0 flex-col bg-workspace">
       <AlertDialog open={conflict} onOpenChange={setConflict}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -669,15 +678,16 @@ function ReadyEditor({
       {/* Left padding reserves the gutter for the shell's sidebar toggle.
           Hidden entirely in focus mode — the document is the only chrome. */}
       {!focused ? (
-      <header className="document-topbar flex h-[57px] shrink-0 items-center justify-between gap-[18px] border-b pr-5 pl-[55px] text-xs text-editor-muted-foreground sm:pr-7 sm:pl-[63px]">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="max-w-32 leading-tight sm:max-w-44">
+      <header className="document-topbar flex min-h-[57px] shrink-0 items-center justify-between gap-3 border-b py-3 pr-3 pl-[55px] text-xs text-editor-muted-foreground sm:pr-7 sm:pl-[63px]">
+        <div className="hidden min-w-0 flex-1 items-center gap-2 @3xl:flex">
+          <span className="max-w-44 truncate leading-tight">
             {initialDocument.folderName ?? "Workspace"}
           </span>
           <span aria-hidden>/</span>
           <span className="truncate leading-tight">{title || "Untitled"}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+          <div className="order-last flex w-full flex-wrap items-center justify-end gap-2 @lg:order-first @lg:w-auto">
           {canEdit ? (
             <SaveStatusIndicator status={status} savedAt={savedAt} />
           ) : <span>View only</span>}
@@ -687,10 +697,10 @@ function ReadyEditor({
           {collab.enabled ? (
             <PresenceStack peers={collab.peers} status={collab.status} retry={collab.retry} />
           ) : null}
+          </div>
           <Button
             variant="outline"
             size="icon-sm"
-            className="hidden border-editor-control-border bg-editor-control text-foreground hover:bg-secondary sm:inline-flex"
             aria-label="Export .md"
             title="Download as Markdown (.md)"
             onClick={() => void handleExport()}
@@ -705,7 +715,7 @@ function ReadyEditor({
             onClick={() => void share()}
           >
             <Share2Icon data-icon="inline-start" />
-            <span className="hidden sm:inline">Share</span>
+            <span className="hidden @xl:inline">Share</span>
           </Button>
           {canEdit ? <ToggleGroup
             value={[viewMode]}
@@ -791,6 +801,7 @@ function ReadyEditor({
                 <MarkdownSource
                   value={markdownDraft}
                   onChange={handleMarkdownChange}
+                  onFormat={runFormatCommand}
                   onBlur={() => void flushSave()}
                   showLineNumbers={showLineNumbers}
                   handleRef={sourceRef}
@@ -994,6 +1005,8 @@ function Toolbar({
 
   return (
     <div
+      role="group"
+      aria-label="Document formatting"
       data-toolbar=""
       className={cn(
         // Flat rule rather than a floating pill; the background only exists so
@@ -1008,28 +1021,28 @@ function Toolbar({
       )}
     >
       <ToolbarButton
-        label="Bold (⌘B)"
+        label={`Bold (${formatShortcut("editorBold")})`}
         active={!isSourceMode && state.bold}
         onClick={() => onCommand("bold")}
       >
         <BoldIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Italic (⌘I)"
+        label={`Italic (${formatShortcut("editorItalic")})`}
         active={!isSourceMode && state.italic}
         onClick={() => onCommand("italic")}
       >
         <ItalicIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Strikethrough (⌘⇧S)"
+        label={`Strikethrough (${formatShortcut("editorStrike")})`}
         active={!isSourceMode && state.strike}
         onClick={() => onCommand("strike")}
       >
         <StrikethroughIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Inline code (⌘E)"
+        label={`Inline code (${formatShortcut("editorCode")})`}
         active={!isSourceMode && state.code}
         onClick={() => onCommand("code")}
       >
@@ -1054,14 +1067,14 @@ function Toolbar({
       <Separator orientation="vertical" className="mx-[5px] !h-[25px] shrink-0 !self-center" />
 
       <ToolbarButton
-        label="Bullet list (⌘⇧8)"
+        label={`Bullet list (${formatShortcut("editorBulletList")})`}
         active={!isSourceMode && state.bulletList}
         onClick={() => onCommand("bullet")}
       >
         <ListIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Numbered list (⌘⇧7)"
+        label={`Numbered list (${formatShortcut("editorOrderedList")})`}
         active={!isSourceMode && state.orderedList}
         onClick={() => onCommand("ordered")}
       >
@@ -1233,6 +1246,7 @@ function LinkPopover({
           <Input
             value={url}
             onChange={(event) => setUrl(event.target.value)}
+            aria-label="Link URL"
             placeholder="https://example.com"
             type="url"
             autoFocus

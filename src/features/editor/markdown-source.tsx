@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import { cn } from "@/lib/utils";
+import { getShortcut, matchesShortcut } from "@/lib/shortcuts/registry";
 import {
   highlightMarkdown,
   type TokenKind,
@@ -12,6 +19,15 @@ import {
   surround,
   type Edit,
 } from "@/features/editor/markdown-commands";
+
+const SOURCE_SHORTCUTS = [
+  ["editorBold", "bold"],
+  ["editorItalic", "italic"],
+  ["editorCode", "code"],
+  ["editorStrike", "strike"],
+  ["editorBulletList", "bullet"],
+  ["editorOrderedList", "ordered"],
+] as const;
 
 /**
  * Metrics shared by the highlight layer and the textarea stacked on top of it.
@@ -40,7 +56,9 @@ const KIND_CLASS: Record<TokenKind, string> = {
 
 /** Lets the toolbar drive the textarea without owning its selection state. */
 export type MarkdownSourceHandle = {
-  apply: (transform: (value: string, start: number, end: number) => Edit) => void;
+  apply: (
+    transform: (value: string, start: number, end: number) => Edit,
+  ) => void;
 };
 
 /**
@@ -70,6 +88,7 @@ function minimalReplace(before: string, after: string) {
 export function MarkdownSource({
   value,
   onChange,
+  onFormat,
   onBlur,
   readOnly,
   showLineNumbers,
@@ -77,6 +96,7 @@ export function MarkdownSource({
 }: {
   value: string;
   onChange: (value: string) => void;
+  onFormat: (command: (typeof SOURCE_SHORTCUTS)[number][1]) => void;
   onBlur: () => void;
   readOnly?: boolean;
   showLineNumbers: boolean;
@@ -129,7 +149,25 @@ export function MarkdownSource({
   );
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (readOnly || event.metaKey || event.ctrlKey) return;
+    if (readOnly || event.nativeEvent.isComposing) return;
+    if (event.metaKey || event.ctrlKey) {
+      // Shifted number keys produce symbols on many keyboard layouts.
+      const keys = {
+        key: /^Digit[78]$/.test(event.code) ? event.code.slice(-1) : event.key,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+      };
+      for (const [id, command] of SOURCE_SHORTCUTS) {
+        if (matchesShortcut(keys, getShortcut(id))) {
+          event.preventDefault();
+          onFormat(command);
+          break;
+        }
+      }
+      return;
+    }
     const close = SURROUND_PAIRS[event.key];
     if (close === undefined) return;
 
@@ -151,7 +189,11 @@ export function MarkdownSource({
 
   return (
     <div className="relative min-h-96">
-      <pre aria-hidden="true" className={cn(LAYER, "select-none")} style={padding}>
+      <pre
+        aria-hidden="true"
+        className={cn(LAYER, "select-none")}
+        style={padding}
+      >
         {lines.map((tokens, index) => (
           <span key={index} className="relative block">
             {showLineNumbers ? (
