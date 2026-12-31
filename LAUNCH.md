@@ -10,6 +10,9 @@ This is the implementation tracker for the Native repository. The launch discuss
 
 ### Follow-up verification · 2026-12-30 EST
 
+- GitHub and Google sign-in both returned to the same existing workspace in the production browser. A reload after Google sign-in retained the session. The production Neon console showed six hours of point-in-time history, no scheduled snapshots, the shared email server and optional signup verification. Scheduled snapshots require an upgrade. No live database restore, billing change or authentication policy change was made.
+- Vercel and Render both served `0eda5b6`. The Vercel build verified migrations and protected data, the public room health probe passed and the private storage check rejected anonymous requests.
+
 - Deployed the three-user regression coverage and release notes. Integrated guest access, copyeditor presence and publication from three independent worktrees. Type checking, lint, the build, 521 automated tests and all 31 local browser journeys passed. A separate browser run replaced the room process twice. Two writers preserved edits made during the outage and reopened the same merged text from storage.
 - Production passed the editor regression in Chromium, Firefox and WebKit. The test measures title line height, clicks after the document and in a paragraph gap, types immediately and posts a comment from the selection menu. The initial attempt exposed asynchronous focus losing input. Synchronous ProseMirror selection and focus fixed it. Dark mode uses neutral surfaces.
 - Production Chromium passed shared discussions, guest acceptance and revocation, two-writer reconnect, a read-only viewer and three simultaneous sessions across ticket renewal and removal. Cleaned up 14 disposable browser identities after verifying their scope. The storage scan authenticated 176 protected fields with zero plaintext or pending rotation.
@@ -29,7 +32,7 @@ The remaining gates are listed below. Historical audit and initial verification 
 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
-| OPS-2 | Production GitHub login, multiplayer, TLS, a logical backup restore and isolated process recovery passed. | Verify Google callback, provider email delivery, backup retention and provider restore, alert delivery and controlled restart under staging load. |
+| OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify provider email and alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
 | AI-2 | Rules-based proofreading passed on production, with disclosure and review. | Verify retention, rate and cost limits before enabling a third-party model. |
 
 
