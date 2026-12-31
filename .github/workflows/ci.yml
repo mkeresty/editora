@@ -106,3 +106,9 @@ jobs:
         run: bun run test:e2e --workers=1
         env:
           E2E_PRODUCTION: "1"
+
+      - name: Verify two-writer recovery across room process replacement
+        run: bun run test:e2e --workers=1
+        env:
+          E2E_PRODUCTION: "1"
+          E2E_RESTART: "1"

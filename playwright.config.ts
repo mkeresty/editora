@@ -10,7 +10,14 @@ const hosted = process.env.E2E_HOSTED_AUTH === "1";
 const privateRun = external || hosted || Boolean(process.env.CI);
 if (privateRun) process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 const database = process.env.TEST_DATABASE_URL;
-const secret = randomUUID();
+// The restart test owns its child process. Never run it against an external
+// service or a hosted identity provider. The worker inherits this test secret.
+const restart = process.env.E2E_RESTART === "1";
+if (restart && (external || hosted))
+  throw new Error("Room restart tests require the local fixture stack.");
+const secret = restart
+  ? (process.env.EDITORIAL_TEST_ROOM_SECRET ??= randomUUID())
+  : randomUUID();
 // Workers and the local Next.js process use the same disposable data key.
 // Never copy a deployed key from a developer's environment into test data.
 process.env.EDITORIAL_TEST_KEY ??= randomBytes(32).toString("base64");
@@ -31,6 +38,7 @@ const adapter = !external && !hosted ? suggestionFixture() : null;
 
 export default defineConfig({
   testDir: "./e2e",
+  ...(restart ? { testMatch: "**/*.restart.ts" } : {}),
   timeout: 90_000,
   expect: { timeout: 12_000 },
   retries: 0,
@@ -52,15 +60,19 @@ export default defineConfig({
               },
             ]
           : []),
-        {
-          command: "bun run collab",
-          url: "http://127.0.0.1:1999",
-          env: {
-            PORT: "1999",
-            APP_URL: `http://localhost:${PORT}`,
-            COLLAB_API_SECRET: secret,
-          },
-        },
+        ...(restart
+          ? []
+          : [
+              {
+                command: "bun run collab",
+                url: "http://127.0.0.1:1999",
+                env: {
+                  PORT: "1999",
+                  APP_URL: `http://localhost:${PORT}`,
+                  COLLAB_API_SECRET: secret,
+                },
+              },
+            ]),
         {
           command: `bun run ${process.env.E2E_PRODUCTION === "1" ? "start" : "dev"} --hostname 127.0.0.1 --port ${PORT}`,
           url: `http://localhost:${PORT}`,
