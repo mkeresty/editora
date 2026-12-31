@@ -10,6 +10,9 @@ This is the implementation tracker for the Native repository. The launch discuss
 
 ### Follow-up verification · 2026-12-30 EST
 
+- Production revision `04a27a1` passed the [readiness probe](MONITORING.md) and four Chromium journeys. Two offline tabs kept independent encrypted drafts. Reconnecting removed one after a durable save. Reopening the other offered a separate copy and preserved the new shared text. Verified mobile creation, viewer guidance, promotion to editor and Markdown import. Confirmed one password reset email reached the intended inbox without using the code or changing the existing account. Invalid and valid codes were tested with the isolated fixture. Removed four disposable identities and rechecked 176 encrypted fields with no plaintext or pending rotation.
+- All 540 automated checks and seven focused local browser journeys passed. The [restart drill](ROOM-LOAD.md) passed three times and again after logging changes. The [manual monitor](MONITORING.md) returned failure on a simulated outage. Recurring alert delivery, hosted staging capacity and managed restore are still open.
+
 - Production revision `6dc2278` passed the new discussion and mention journeys in Chromium, Firefox and WebKit 18.4. Verified a blank-document thread across reload, a paragraph thread without highlighting, draft preservation, navigation to the passage and a separate viewer opening the correct thread from the profile bell. Read state persisted after reload. Removed nine isolated test identities. The encryption audit found no plaintext fields.
 
 - GitHub and Google sign-in both returned to the same existing workspace in the production browser. A reload after Google sign-in retained the session. The production Neon console showed six hours of point-in-time history, no scheduled snapshots, the shared email server and optional signup verification. Scheduled snapshots require an upgrade. No live database restore, billing change or authentication policy change was made.
@@ -34,7 +37,7 @@ The remaining gates are listed below. Historical audit and initial verification 
 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
-| OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify provider email and alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
+| OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify operational alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
 | AI-2 | Rules-based proofreading passed on production, with disclosure and review. | Verify retention, rate and cost limits before enabling a third-party model. |
 
 
@@ -97,11 +100,11 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | AI-3 Live agent presence | P1 | Verified | AI-1, MP-2 | Give active tasks a separate authenticated identity and selection. Remove presence on cancellation or completion. Do not grant model write access. |
 | ACT-1 Activity | P2 | Verified locally | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
 | GUEST-1 Guest access | P2 | Production verified | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
-| REC-1 Device recovery | P0 | Local browser passed | ENC-1, MP-1 | Two offline tabs write independent encrypted drafts. Close one and reconnect the other. Restore a copy after reload without replacing peer changes. |
+| REC-1 Device recovery | P0 | Production verified | ENC-1, MP-1 | Two offline tabs write independent encrypted drafts. Close one and reconnect the other. Restore a copy after reload without replacing peer changes. |
 | LOAD-1 Process recovery | P0 | Local drill passed | MP-2 | [48 clients and two restarts](ROOM-LOAD.md) retain 1,000 edits, block viewer writes and match encrypted storage. Hosted capacity remains unmeasured. |
 | OPS-3 Monitoring | P0 | On demand | OPS-2 | [Live probe](MONITORING.md) checks HSTS, sign-in, anonymous denial and room readiness. Simulated outage fails after retries. Confirm delivery to an operator before closing. |
-| AUTH-2 Password recovery | P0 | Fixture passed | AUTH-1 | Check invalid and valid codes and return to the original sign-in destination. Verify delivery in a real inbox. |
-| START-1 Onboarding | P1 | Local browser passed | WS-1 | Show role-aware create and import actions, sharing and comments on empty workspaces. Test narrow screens and permission changes. |
+| AUTH-2 Password recovery | P0 | Live delivery, reset with fixture | AUTH-1 | Check invalid and valid codes and return to the original sign-in destination. Verify delivery in a real inbox. |
+| START-1 Onboarding | P1 | Production verified | WS-1 | Show role-aware create and import actions, sharing and comments on empty workspaces. Test narrow screens and permission changes. |
 
 [GitHub auto-sync research and proposed tickets](GITHUB-SYNC.md) cover background commits, reviewed pulls and optional PRs. Manual publication remains the active policy.
 
