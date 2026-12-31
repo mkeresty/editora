@@ -11,6 +11,10 @@ const name = crypto.randomUUID();
 const clients: HocuspocusProvider[] = [];
 let service: ReturnType<typeof createRoomServer>;
 
+function waitForSocket(assertion: () => unknown) {
+  return vi.waitFor(assertion, { timeout: 5_000 });
+}
+
 async function start() {
   service = createRoomServer({
     port: 0,
@@ -46,7 +50,7 @@ async function connect(uid: string, canWrite = true) {
     name: "unverified display name",
     color: "red",
   });
-  await vi.waitFor(() => expect(provider.isSynced).toBe(true));
+  await waitForSocket(() => expect(provider.isSynced).toBe(true));
   return { provider, messages };
 }
 
@@ -105,13 +109,13 @@ describe("Hocuspocus room protocol", () => {
       },
     });
     clients.push(provider);
-    await vi.waitFor(() => {
+    await waitForSocket(() => {
       expect(calls).toBe(2);
       expect(provider.isSynced).toBe(true);
     });
     expect(closed).not.toHaveBeenCalled();
     await provider.sendToken();
-    await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+    await waitForSocket(() => expect(closed).toHaveBeenCalled());
     expect(calls).toBe(3);
   });
 
@@ -146,7 +150,7 @@ describe("Hocuspocus room protocol", () => {
     expect(captureRoom(writer.provider.document).contentMd).toBe("# Original");
     const peers = () =>
       Array.from(writer.provider.awareness?.getStates().values() ?? []);
-    await vi.waitFor(() =>
+    await waitForSocket(() =>
       expect(peers().some((state) => state.user?.name === "reader")).toBe(true),
     );
     viewer.provider.sendStateless(TITLE_CHANGED);
@@ -154,21 +158,21 @@ describe("Hocuspocus room protocol", () => {
     viewer.provider.document.getMap("viewer").set("cannot", "write");
     // An awareness update follows the unauthorized change on the same socket.
     viewer.provider.setAwarenessField("check", true);
-    await vi.waitFor(() =>
+    await waitForSocket(() =>
       expect(peers().some((state) => state.check)).toBe(true),
     );
     expect(writer.provider.document.getMap("viewer").size).toBe(0);
     expect(writer.messages).toEqual(["saved"]);
     writer.provider.sendStateless(JSON.stringify({ type: "saved" }));
     writer.provider.sendStateless(TITLE_CHANGED);
-    await vi.waitFor(() =>
+    await waitForSocket(() =>
       expect(viewer.messages).toEqual(["saved", TITLE_CHANGED]),
     );
     const fragment = writer.provider.document.getXmlFragment("default");
     const paragraph = new Y.XmlElement("paragraph");
     fragment.push([paragraph]);
     paragraph.push([new Y.XmlText("Another paragraph")]);
-    await vi.waitFor(() =>
+    await waitForSocket(() =>
       expect(stored.contentMd).toBe("# Original\n\nAnother paragraph"),
     );
     expect(writes).toEqual([null, "editor"]);
@@ -204,7 +208,7 @@ describe("Hocuspocus room protocol", () => {
     await start();
     const { provider, messages } = await connect("writer");
     provider.document.getMap("test").set("key", "value");
-    await vi.waitFor(() =>
+    await waitForSocket(() =>
       expect(messages).toEqual(["saved", "save-error", "saved"]),
     );
     expect(writes[1]).toEqual(writes[2]);

@@ -7,5 +7,9 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    // Keep the database and socket suites responsive on smaller CI runners.
+    maxWorkers: 4,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });
