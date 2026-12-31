@@ -57,6 +57,7 @@ type FileState = {
   draft?: Revision;
 };
 class Conflict extends Error {}
+class DirectError extends Error {}
 
 async function request<T>(
   source: Location,
@@ -71,7 +72,21 @@ async function request<T>(
     body: JSON.stringify({ ...source, action, ...data }),
   });
   if (response.status === 409 && action === "save") throw new Conflict();
-  if (!response.ok) throw new Error();
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new DirectError(
+        action === "save"
+          ? "Publisher access expired. Download your draft, reload this page and reconnect the publisher. Reopen the same file in this tab to recover your edits."
+          : "Reader access expired. Reload this page and reconnect GitHub.",
+      );
+    }
+    // Only the direct route's sanitized validation messages are user-facing.
+    if (response.status === 400 || response.status === 422) {
+      const body = await response.json();
+      if (typeof body.error === "string") throw new DirectError(body.error);
+    }
+    throw new Error();
+  }
   return response.json();
 }
 
@@ -127,9 +142,11 @@ export function GithubDirectEditor({
     try {
       const { files } = await request<{ files: string[] }>(source, "list");
       setListing({ source, files });
-    } catch {
+    } catch (e) {
       setError(
-        "Could not list files. Check the repository, branch, folder and reader access.",
+        e instanceof DirectError
+          ? e.message
+          : "Could not list files. Check the repository, branch, folder and reader access.",
       );
     } finally {
       setBusy(false);
@@ -158,8 +175,12 @@ export function GithubDirectEditor({
         remote,
         draft: draft?.markdown === remote.markdown ? undefined : draft,
       });
-    } catch {
-      setError("Could not open the file. Check reader access and try again.");
+    } catch (e) {
+      setError(
+        e instanceof DirectError
+          ? e.message
+          : "Could not open the file. Check reader access and try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -268,9 +289,10 @@ function MarkdownEditor({
   const [remote, setRemote] = useState(file.remote);
   const [markdown, setMarkdown] = useState(draft?.markdown ?? remote.markdown);
   const latest = useRef(markdown);
-  const [conflict, setConflict] = useState(
-    Boolean(draft && draft.sha !== remote.sha),
+  const [conflictBase, setConflictBase] = useState(
+    draft && draft.sha !== remote.sha ? draft.sha : undefined,
   );
+  const conflict = conflictBase !== undefined;
   const [autosave, setAutosave] = useState(false);
   const [busy, setBusy] = useState<"save" | "read" | null>(null);
   const [error, setError] = useState("");
@@ -291,7 +313,7 @@ function MarkdownEditor({
         key,
         text === remote.markdown && !conflict && busy !== "save"
           ? undefined
-          : { sha: conflict && draft ? draft.sha : remote.sha, markdown: text },
+          : { sha: conflictBase ?? remote.sha, markdown: text },
       ),
     );
   }
@@ -317,10 +339,12 @@ function MarkdownEditor({
       );
     } catch (e) {
       setAutosave(false);
-      if (e instanceof Conflict) setConflict(true);
+      if (e instanceof Conflict) setConflictBase(remote.sha);
       else
         setError(
-          "Save could not be confirmed. Check publisher access and the branch on GitHub before retrying.",
+          e instanceof DirectError
+            ? e.message
+            : "Save could not be confirmed. Check publisher access and the branch on GitHub before retrying.",
         );
     } finally {
       setBusy(null);
@@ -338,11 +362,15 @@ function MarkdownEditor({
       latest.current = fresh.markdown;
       setRemote(fresh);
       setMarkdown(fresh.markdown);
-      setConflict(false);
+      setConflictBase(undefined);
       if (discard) setStorageError(!saveDraft(key));
-    } catch {
+    } catch (e) {
       setAutosave(false);
-      setError("Could not refresh from GitHub. Your text is unchanged.");
+      setError(
+        e instanceof DirectError
+          ? e.message
+          : "Could not refresh from GitHub. Your text is unchanged.",
+      );
     } finally {
       setBusy(null);
     }
