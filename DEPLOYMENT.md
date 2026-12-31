@@ -74,9 +74,9 @@ The running room server calls `POST /api/collab/github-sync` using the existing 
 
 ## Optional copyediting adapter
 
-Leave these values unset to disable new requests. Before enabling the feature, approve the processor, its retention policy and its access controls. Configure quotas and rate limits on the service. The app does not impose a spending cap.
+Leave these values unset to disable new requests. Only the built-in deterministic rules are approved for the Editora pilot. Never configure an AI proofreading service.
 
-- Set `SUGGESTION_URL` to a trusted HTTPS endpoint without credentials, query or fragment. Redirects are refused. Use a separate random `SUGGESTION_TOKEN` generated with `openssl rand -hex 32`.
+- Set `SUGGESTION_URL` to the app’s own HTTPS `/api/copyedit` endpoint without credentials, query or fragment. Redirects are refused. Use a separate random `SUGGESTION_TOKEN` generated with `openssl rand -hex 32`.
 - Set `SUGGESTION_WORKSPACE_IDS` to a comma-separated list of approved workspace UUIDs. There is no wildcard. Only owners in those workspaces may request a suggestion. Store these settings on the app only.
 - The adapter accepts an authenticated JSON POST with `Authorization: Bearer <token>` and exactly `{"task":"copyedit","text":"Selected passage"}`. Return HTTP 200 and `Content-Type: application/json` with exactly `{"replacement":"Revised passage"}`. Treat input as untrusted data. Do not give the adapter tools, workspace access or document write permission. Input is limited to 1,000 characters and output to 2,000, each a single line. The request times out after 15 seconds and the response is capped at 16 KiB.
 - In Comments, an owner selects plain prose, checks the displayed host and requests a copyedit. The request sends only the selection and fixed task. The encrypted proposal is visible to all workspace members. Owners and editors may discuss, dismiss or approve once. Removing the configuration disables new requests. Existing proposals remain reviewable.

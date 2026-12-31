@@ -6,6 +6,8 @@ This is the implementation tracker for the Native repository. The launch discuss
 
 ## Release status
 
+**Product decision · 2026-12-31.** AI proofreading is out of scope permanently. Do not configure a model for copyediting or send selections to an AI service. The existing deterministic spelling and punctuation rules are a separate pilot.
+
 [Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from main. Production application changes were verified on [Vercel revision aaf76d1](https://vercel.com/keresty/editora/A2eLjGtBx2hiKQqnE5269ub4wvyR) with migration 0009. The real-time endpoint is `wss://editora-collab.onrender.com`.
 
 ### Follow-up verification · 2026-12-30 EST
@@ -22,7 +24,7 @@ This is the implementation tracker for the Native repository. The launch discuss
 - Production passed the editor regression in Chromium, Firefox and WebKit. The test measures title line height, clicks after the document and in a paragraph gap, types immediately and posts a comment from the selection menu. The initial attempt exposed asynchronous focus losing input. Synchronous ProseMirror selection and focus fixed it. Dark mode uses neutral surfaces.
 - Production Chromium passed shared discussions, guest acceptance and revocation, two-writer reconnect, a read-only viewer and three simultaneous sessions across ticket renewal and removal. Cleaned up 14 disposable browser identities after verifying their scope. The storage scan authenticated 176 protected fields with zero plaintext or pending rotation.
 - Completed GitHub social login, then independently authorized two private GitHub Apps installed only on the sandbox repository. Imported README.md, requested a rules-based correction, approved it and published [one reviewed commit](https://github.com/mkeresty/editora-integration-sandbox/commit/cc5b576483ee1f5d2ea23adc930f9edc5805f386). A fresh comparison matched GitHub. Suspending the reader stopped access, restoring it re-enabled comparison, and ending the session required fresh authorization. The automated provider fixture also rejected an obsolete review after a second-tab edit.
-- The two integrations are restricted to the disposable pilot workspace. The built-in proofreader stores no input itself, uses no external model and incurs no model charge. The app stores encrypted proposals with the discussion. Live model testing still requires a selected provider and data policy.
+- At the time of this test, both integrations were restricted to the disposable pilot workspace. The built-in proofreader stores no input itself, uses no external model and incurs no model charge. The app stores encrypted proposals with the discussion.
 
 ### Initial production verification · 2026-12-30 EST
 
@@ -38,7 +40,6 @@ The remaining gates are listed below. Historical audit and initial verification 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
 | OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify operational alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
-| AI-2 | Rules-based proofreading passed on production, with disclosure and review. | Verify retention, rate and cost limits before enabling a third-party model. |
 
 
 **Operational limits.** Keep unsaved tabs open. The live session keeps pending changes in memory. Browser recovery is best effort and requires the same account, browser storage and edit access within seven days. Clearing site data or rotating the content key can make drafts unrecoverable. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
@@ -98,7 +99,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | AI-1A Provider | P1 | Verified with fixtures | ENC-3 | Require an operator-configured HTTPS adapter. Constrain payload, output size, task, time and redirects. No default provider or document upload. |
 | AI-1B Review | P1 | Verified locally | TALK-1, ENC-1 | Persist encrypted proposals, serialize decisions, attribute the reviewer, disallow generic resolution and deny unauthorized access. |
 | AI-1C Editor | P1 | Verified locally | AI-1A, AI-1B | Show disclosure, original, proposal and actor in Comments. Preserve surrounding edits. Refuse stale selections and repeated approval. |
-| AI-2 Live assistant | P1 | Rules pilot live | AI-1, OPS-2 | Validate the adapter and retention controls in an approved workspace. Confirm user consent, disablement and provider cost limits. |
+| AI-2 AI proofreading | — | Cancelled by owner | None | Excluded from launch and future plans. Keep the existing rules-only pilot separate. |
 | AI-3 Live agent presence | P1 | Verified | AI-1, MP-2 | Give active tasks a separate authenticated identity and selection. Remove presence on cancellation or completion. Do not grant model write access. |
 | ACT-1 Activity | P2 | Verified locally | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
 | GUEST-1 Guest access | P2 | Production verified | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
@@ -131,7 +132,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 1. Complete the [offline encryption upgrade](DEPLOYMENT.md#offline-encryption-upgrade) for existing installations. Stop older app and room writers. Confirm encrypted host storage and backups, key custody, retention settings and a restored backup.
 2. Run the [release verification suite](DEVELOPMENT.md#verification). Use the same revision on both services. Monitor the room service’s `/healthz` endpoint and alert on save failures, readiness failures and restarts.
 3. Verify OAuth callbacks and email delivery with approved test identities. Repeat multiplayer checks after a cold start and a controlled staging restart.
-4. Restrict GitHub and copyediting to approved workspaces. Use separate reader and publisher authorizations and test revocation. Guest invitations grant access to a single saved document.
+4. Keep GitHub connections owner-authorized and the rules-only pilot restricted to approved workspaces. Use separate reader and publisher authorizations and test revocation. Guest invitations grant access to a single saved document.
 
 ## Progress and blockers
 
