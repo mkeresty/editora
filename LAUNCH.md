@@ -199,4 +199,8 @@ The full release run caught an intermittent multiplayer test setup failure. One 
 
 ## Homepage · 2026-12-31
 
-Replaced the invented shared document card with light and dark captures of the real editor in a two-user fixture workspace. The homepage switches between formatted text and Markdown, using separate phone and desktop captures. Refresh public/editor assets when the editor changes. Keep synthetic content and identities only. Production build, targeted lint and a Chromium regression for sign-in, signup, theme, viewport and preview switching passed locally.
+Replaced the invented shared document card with light and dark captures of the real editor in a two-user fixture workspace. The homepage switches between formatted text and Markdown, using separate phone and desktop captures. Production build, targeted lint and a Chromium regression for sign-in, signup, theme, viewport and preview switching passed locally.
+
+### HOME-2 · Anonymous editor
+
+Supersedes the screenshot preview. Shares the production Tiptap extensions, toolbar and Markdown source controls. Three synthetic notes use tab session storage with in-memory fallback. No room provider, server save, signup or sync grant is created. Visitors can download a Markdown file or confirm reset of all three notes. The desktop and mobile browser tests verify editing, source conversion, reload, export, reset and absence of typed markers from network traffic. A separate test covers blocked storage, switching notes and cancellation. The production build, lint, 669 automated checks and all three local demo browser tests passed.

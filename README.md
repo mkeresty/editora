@@ -2,6 +2,10 @@
 
 Editora is a shared Markdown workspace for technical teams. The [Editorial.sh launch tracker](LAUNCH.md) records the audit, tickets, verification evidence and open release gates. The existing app and domain settings still use the Editora name.
 
+## Try without signing up
+
+Open [the homepage demo](https://editora.sh/#demo) while signed out. Edit any of three local examples, switch between formatted text and Markdown, or download the current file. Demo edits survive a reload in the same tab when session storage is available. Reset clears all three drafts. Download before leaving or creating an account. Demo notes do not transfer automatically to a workspace.
+
 ## What works
 
 - Invite editors or viewers, switch workspaces, organize documents in collections and search titles and content from the keyboard.

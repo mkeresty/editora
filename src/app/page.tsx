@@ -61,10 +61,18 @@ export default async function LandingPage() {
               Invite a teammate to edit and comment in real time. Connect a
               GitHub folder and your changes sync both ways.
             </p>
-            <Link className={buttonVariants({ size: "lg" })} href="/sign-up">
-              Start writing
-              <ArrowRightIcon data-icon="inline-end" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-5">
+              <Link className={buttonVariants({ size: "lg" })} href="/sign-up">
+                Start writing
+                <ArrowRightIcon data-icon="inline-end" />
+              </Link>
+              <a
+                href="#demo"
+                className="py-2 text-sm font-medium underline underline-offset-4"
+              >
+                Try without signing up
+              </a>
+            </div>
           </div>
         </section>
 

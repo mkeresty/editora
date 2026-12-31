@@ -86,3 +86,33 @@ for (const [width, colorScheme] of [
     expect(leaks).toEqual([]);
   });
 }
+
+test("the toolbar works in a temporary draft without browser storage", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try without signing up" }).click();
+  const demo = page.getByRole("region", { name: "Try Editora" });
+  const editor = demo.locator(".tiptap-prose");
+  await editor.fill("Local edit");
+  await editor.press("ControlOrMeta+a");
+  await demo.getByRole("button", { name: /^Bold / }).click();
+  await expect(editor.locator("strong")).toHaveText("Local edit");
+  await expect(demo.getByRole("status")).toContainText(
+    "storage is unavailable",
+  );
+  await demo.getByRole("button", { name: "Route map" }).click();
+  await expect(editor).toContainText("Lisbon to Madrid");
+  await demo.getByRole("button", { name: "The night train" }).click();
+  await expect(editor.locator("strong")).toHaveText("Local edit");
+  await demo.getByRole("button", { name: "Reset demo" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toHaveText("Local edit");
+});
