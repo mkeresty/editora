@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { hostedDatabaseOptions } from "../lib/deploy/preflight";
 
 function connectionString(): string {
   const url = process.env.DATABASE_URL;
@@ -20,6 +21,7 @@ const globalForDb = globalThis as unknown as { conn?: postgres.Sql };
 export const conn =
   globalForDb.conn ??
   postgres(connectionString(), {
+    ...hostedDatabaseOptions(process.env),
     prepare: false,
     max: 10,
     onnotice: () => {},
