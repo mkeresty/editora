@@ -4,6 +4,7 @@ import { getAuth } from "@/lib/auth/server";
 import { getApplicationUserId } from "@/lib/auth/profile";
 import {
   createThreadForUser,
+  listMentionCandidatesForUser,
   listThreadsForUser,
   replyToThreadForUser,
   setThreadResolvedForUser,
@@ -29,6 +30,13 @@ async function withUser<T = unknown>(
   }
 }
 
+export async function listMentionCandidatesAction(documentId: string) {
+  return withUser<{ members: { id: string; name: string }[] }>(async (userId) => ({
+    ok: true,
+    members: await listMentionCandidatesForUser(userId, documentId),
+  }));
+}
+
 export async function listThreadsAction(documentId: string) {
   return withUser<{ threads: Thread[] }>(async (userId) => {
     const threads = await listThreadsForUser(userId, documentId);
@@ -40,16 +48,22 @@ export async function createThreadAction(
   documentId: string,
   anchor: CommentAnchor,
   body: string,
+  mentionUserId?: string,
 ) {
   return withUser(async (userId) => {
-    await createThreadForUser(userId, documentId, anchor, body);
+    await createThreadForUser(userId, documentId, anchor, body, mentionUserId);
     return { ok: true };
   });
 }
 
-export async function replyToThreadAction(documentId: string, threadId: string, body: string) {
+export async function replyToThreadAction(
+  documentId: string,
+  threadId: string,
+  body: string,
+  mentionUserId?: string,
+) {
   return withUser(async (userId) => {
-    await replyToThreadForUser(userId, documentId, threadId, body);
+    await replyToThreadForUser(userId, documentId, threadId, body, mentionUserId);
     return { ok: true };
   });
 }
