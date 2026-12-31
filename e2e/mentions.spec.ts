@@ -77,6 +77,16 @@ test("a mentioned viewer opens the right thread and read state survives reload",
     await expect(
       history.getByRole("button", { name: /checkpoint|restore/i }),
     ).toHaveCount(0);
+    await viewer.goto("/app");
+    const feed = viewer.getByRole("region", { name: "Workspace activity" });
+    await expect(feed).toContainText("Quinn Owner saved version");
+    await expect(feed).not.toContainText("Please review this wording.");
+    await expect(feed).not.toContainText("A paragraph for review");
+    await feed.getByRole("link", { name: /Quinn Owner commented on/ }).click();
+    await expect(viewer).toHaveURL(documentUrl + "#" + threadId);
+    await expect(discussion.getByRole("article")).toContainText(
+      "Please review this wording.",
+    );
   } finally {
     await viewer.close();
   }
