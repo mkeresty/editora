@@ -6,12 +6,13 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: {
     default: "Editora",
     template: "%s · Editora",
   },
   description:
-    "A collaborative writing room for clear thinking and lasting words.",
+    "Write Markdown together in real time and sync files with GitHub.",
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
     shortcut: ["/icon.svg"],

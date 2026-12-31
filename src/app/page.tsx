@@ -23,6 +23,7 @@ const socialImage = {
 };
 
 export const metadata: Metadata = {
+  robots: { index: true, follow: true, googleBot: { "max-image-preview": "large" } },
   title: { absolute: `${title} · Editora` },
   description,
   alternates: { canonical: "https://editora.sh/" },
@@ -52,6 +53,23 @@ export default async function LandingPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 sm:px-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "WebApplication",
+            name: "Editora",
+            url: "https://editora.sh/",
+            description,
+            applicationCategory: "ProductivityApplication",
+            operatingSystem: "Web",
+            image: socialImage.url,
+            license: "https://github.com/mkeresty/editora/blob/main/LICENSE",
+            sameAs: "https://github.com/mkeresty/editora",
+          }).replace(/</g, "\\u003c"),
+        }}
+      />
       <header className="flex h-18 items-center justify-between border-b sm:h-21">
         <Link
           href="/"

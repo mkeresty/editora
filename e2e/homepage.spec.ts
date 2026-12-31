@@ -146,3 +146,26 @@ for (const header of ["DNT", "Sec-GPC"]) {
     expect(analytics).toEqual([]);
   });
 }
+
+test("only the public editor is advertised to search and social crawlers", async ({
+  page, request,
+}) => {
+  const robots = await request.get("/robots.txt");
+  expect(await robots.text()).toContain("Sitemap: https://editora.sh/sitemap.xml");
+  const sitemap = await request.get("/sitemap.xml");
+  expect((await sitemap.text()).match(/<loc>.*?<\/loc>/g)).toEqual([
+    "<loc>https://editora.sh/</loc>",
+  ]);
+  await page.goto("/");
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://editora.sh/");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", "https://editora.sh/brand/social.png");
+  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
+  expect(JSON.parse(await page.locator('script[type="application/ld+json"]').textContent() ?? "null")).toMatchObject({
+    "@type": "WebApplication", name: "Editora",
+  });
+  for (const path of ["/sign-in", "/reset-password", "/guest", "/join", "/app"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.headers()["x-robots-tag"], path).toContain("noindex");
+  }
+});

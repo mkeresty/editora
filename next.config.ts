@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     const privateRoutes = [
       "/app/:path*",
       "/join/:path*",
+      "/guest/:path*",
+      "/reset-password",
       "/api/:path*",
       "/auth/:path*",
       "/sign-in",
@@ -20,6 +22,7 @@ const nextConfig: NextConfig = {
     ].map((source) => ({
       source,
       headers: [
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
         { key: "Cache-Control", value: "private, no-store, max-age=0" },
         {
           key: "Referrer-Policy",
