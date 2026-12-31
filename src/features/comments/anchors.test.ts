@@ -1,5 +1,10 @@
 import { getSchema, type Editor, type Range } from "@tiptap/core";
-import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
+import {
+  EditorState,
+  Plugin,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import {
   initProseMirrorDoc,
@@ -10,7 +15,12 @@ import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { validateAnchor } from "@/lib/comments/validation";
-import { getCommentAnchor, selectCommentAnchor } from "./anchors";
+import {
+  canSuggest,
+  getCommentAnchor,
+  prepareSuggestion,
+  selectCommentAnchor,
+} from "./anchors";
 
 const schema = getSchema([StarterKit]);
 
@@ -52,8 +62,18 @@ function editorFor(type: Y.XmlFragment, from = 1, to = from, solo = false) {
     scrollIntoView: vi.fn().mockReturnThis(),
     run: () => true,
   };
-  const editor = { state, chain: () => chain } as unknown as Editor;
-  return { editor, chain };
+  const adapter = {
+    state,
+    chain: () => chain,
+    isEditable: true,
+    isDestroyed: false,
+    view: {
+      dispatch: vi.fn((tr: Transaction) => {
+        adapter.state = adapter.state.apply(tr);
+      }),
+    },
+  };
+  return { editor: adapter as unknown as Editor, chain, adapter };
 }
 
 function text(type: Y.XmlFragment) {
@@ -140,5 +160,95 @@ describe("comment anchors", () => {
     expect(
       getCommentAnchor(editorFor(room("x".repeat(1001)), 1, 1002).editor),
     ).toBeNull();
+  });
+});
+
+describe("copyedit approvals", () => {
+  it("inserts only literal text once and preserves surrounding live edits", () => {
+    const type = room("First draft here");
+    const { editor, adapter } = editorFor(type, 7, 12);
+    const anchor = getCommentAnchor(editor)!;
+    const replacement = "**plain** <strong>text</strong> https://example.test";
+    const apply = prepareSuggestion(editor, anchor, replacement)!;
+    expect(adapter.view.dispatch).not.toHaveBeenCalled();
+    text(type).insert(0, "Peer: ");
+    text(type).insert(text(type).length, "!");
+    adapter.state = editorFor(type).editor.state;
+    expect(apply()).toBe(true);
+    expect(editor.state.doc.firstChild?.toJSON().content).toEqual([
+      { type: "text", text: "Peer: First " + replacement + " here!" },
+    ]);
+    expect(
+      adapter.view.dispatch.mock.calls[0][0].getMeta("preventAutolink"),
+    ).toBe(true);
+    expect(apply()).toBe(false);
+    expect(adapter.view.dispatch).toHaveBeenCalledOnce();
+  });
+
+  it.each(["edited", "formatted", "deleted", "readonly", "destroyed"])(
+    "prevents a stale write when the passage is %s while approval is pending",
+    (change) => {
+      const type = room("term and term");
+      const { editor, adapter } = editorFor(type, 1, 5);
+      const anchor = getCommentAnchor(editor)!;
+      const apply = prepareSuggestion(editor, anchor, "word")!;
+      if (change === "edited") text(type).insert(1, "X");
+      if (change === "formatted") text(type).format(1, 2, { bold: {} });
+      if (change === "deleted") text(type).delete(0, 4);
+      if (change === "readonly") adapter.isEditable = false;
+      if (change === "destroyed") adapter.isDestroyed = true;
+      adapter.state = editorFor(type).editor.state;
+      expect(apply()).toBe(false);
+      expect(prepareSuggestion(editor, anchor, "word")).toBeNull();
+      expect(adapter.view.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects multi-block, marked, code and quote-only shared selections", () => {
+    const type = room("one", "two");
+    const { editor } = editorFor(type, 1, 8);
+    expect(canSuggest(editor, getCommentAnchor(editor)!)).toBe(false);
+    expect(canSuggest(editor, { quote: "one", start: null, end: null })).toBe(
+      false,
+    );
+    const solo = editorFor(type, 1, 4, true);
+    const anchor = getCommentAnchor(solo.editor)!;
+    const state = solo.editor.state;
+    solo.adapter.state = state.apply(
+      state.tr.addMark(1, 4, schema.marks.bold.create()),
+    );
+    expect(canSuggest(solo.editor, anchor)).toBe(false);
+    solo.adapter.state = state.apply(
+      state.tr.setBlockType(1, 4, schema.nodes.codeBlock),
+    );
+    expect(canSuggest(solo.editor, anchor)).toBe(false);
+  });
+
+  it("requires a unique solo quote and a stable document until application", () => {
+    const { editor, adapter } = editorFor(room("unique"), 1, 7, true);
+    const anchor = getCommentAnchor(editor)!;
+    const apply = prepareSuggestion(editor, anchor, "distinct")!;
+    adapter.state = editor.state.apply(
+      editor.state.tr.insertText(" elsewhere", 7),
+    );
+    expect(apply()).toBe(false);
+    expect(prepareSuggestion(editor, anchor, "distinct")!()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("distinct elsewhere");
+    const ambiguous = editorFor(room("unique unique"), 1, 7, true);
+    expect(prepareSuggestion(ambiguous.editor, anchor, "distinct")).toBeNull();
+  });
+
+  it("refuses empty, unchanged, multiline or oversized proposals", () => {
+    const { editor } = editorFor(room("draft"), 1, 6);
+    const anchor = getCommentAnchor(editor)!;
+    for (const replacement of [
+      " ",
+      "draft",
+      "a\nb",
+      "a\0b",
+      "x".repeat(2001),
+    ]) {
+      expect(prepareSuggestion(editor, anchor, replacement)).toBeNull();
+    }
   });
 });

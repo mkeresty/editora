@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import {
   MAX_ANCHOR_LENGTH,
   MAX_QUOTE_LENGTH,
+  MAX_SUGGESTION_LENGTH,
   type CommentAnchor,
 } from "@/lib/comments/types";
 
@@ -142,11 +143,8 @@ function findQuote(doc: Node, quote: string): Range | null {
   return { from, to };
 }
 
-export function selectCommentAnchor(
-  editor: Editor,
-  anchor: CommentAnchor,
-): boolean {
-  if (editor.isDestroyed || !anchor || !validQuote(anchor.quote)) return false;
+function resolveRange(editor: Editor, anchor: CommentAnchor): Range | null {
+  if (editor.isDestroyed || !anchor || !validQuote(anchor.quote)) return null;
   const { doc } = editor.state;
   try {
     let range: Range | null;
@@ -154,10 +152,10 @@ export function selectCommentAnchor(
       range = findQuote(doc, anchor.quote);
     } else {
       const binding = ySyncPluginKey.getState(editor.state)?.binding;
-      if (!binding || !anchor.start || !anchor.end) return false;
+      if (!binding || !anchor.start || !anchor.end) return null;
       const from = resolve(binding, anchor.start);
       const to = resolve(binding, anchor.end);
-      if (from === null || to === null) return false;
+      if (from === null || to === null) return null;
       range = { from, to };
     }
     if (
@@ -166,7 +164,20 @@ export function selectCommentAnchor(
       !doc.resolve(range.from).parent.inlineContent ||
       !doc.resolve(range.to).parent.inlineContent
     )
-      return false;
+      return null;
+    return range;
+  } catch {
+    return null;
+  }
+}
+
+export function selectCommentAnchor(
+  editor: Editor,
+  anchor: CommentAnchor,
+): boolean {
+  const range = resolveRange(editor, anchor);
+  if (!range) return false;
+  try {
     return editor
       .chain()
       .focus()
@@ -176,4 +187,72 @@ export function selectCommentAnchor(
   } catch {
     return false;
   }
+}
+
+// Reading a discussion can tolerate changes inside a quote. Replacing one
+// requires the exact original passage in a single, unformatted prose run.
+function suggestionRange(editor: Editor, anchor: CommentAnchor) {
+  const range = resolveRange(editor, anchor);
+  if (!range || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(anchor.quote)) return null;
+  const { doc } = editor.state;
+  if (ySyncPluginKey.getState(editor.state) && !anchor.start) return null;
+  const from = doc.resolve(range.from);
+  if (!from.sameParent(doc.resolve(range.to)) || from.parent.type.spec.code)
+    return null;
+  const { content } = doc.slice(range.from, range.to);
+  const run = content.firstChild;
+  return content.childCount === 1 &&
+    run?.isText &&
+    run.marks.length === 0 &&
+    run.text === anchor.quote
+    ? range
+    : null;
+}
+
+export function canSuggest(editor: Editor, anchor: CommentAnchor) {
+  return (
+    !editor.isDestroyed &&
+    editor.isEditable &&
+    !!suggestionRange(editor, anchor)
+  );
+}
+
+/** Prepare before asking the server to claim a decision. Re-resolve after
+ * the asynchronous claim. A solo quote has no identity across document edits. */
+export function prepareSuggestion(
+  editor: Editor,
+  anchor: CommentAnchor,
+  replacement: string,
+) {
+  if (
+    !canSuggest(editor, anchor) ||
+    typeof replacement !== "string" ||
+    !replacement.trim() ||
+    replacement.length > MAX_SUGGESTION_LENGTH ||
+    /[\p{Cc}\p{Zl}\p{Zp}]/u.test(replacement) ||
+    replacement === anchor.quote
+  )
+    return null;
+  const original = editor.state.doc;
+  let used = false;
+  return () => {
+    if (used) return false;
+    used = true;
+    if (editor.isDestroyed || !editor.isEditable) return false;
+    if (!anchor.start && editor.state.doc !== original) return false;
+    const range = suggestionRange(editor, anchor);
+    if (!range) return false;
+    try {
+      const { state, view } = editor;
+      // An explicit text node bypasses HTML/Markdown parsing and mark
+      // inheritance from neighbours. An approved URL stays plain text.
+      const tr = state.tr
+        .replaceWith(range.from, range.to, state.schema.text(replacement))
+        .setMeta("preventAutolink", true);
+      view.dispatch(tr);
+      return editor.state.doc.eq(tr.doc);
+    } catch {
+      return false;
+    }
+  };
 }
