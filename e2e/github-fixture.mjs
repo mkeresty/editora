@@ -1,0 +1,145 @@
+// Installed via NODE_OPTIONS only in the local Playwright app process. Keep
+// the real request, encryption and permission paths, with no external writes.
+import { createHash } from "node:crypto";
+
+if (
+  process.env.GITHUB_APP_CLIENT_ID !== "fixture-client" ||
+  process.env.GITHUB_PUBLISH_CLIENT_ID !== "fixture-publisher" ||
+  !/^http:\/\/localhost:\d+\/api\/github\/callback$/.test(
+    process.env.GITHUB_APP_CALLBACK_URL,
+  ) ||
+  !process.env.NEON_AUTH_BASE_URL?.startsWith("http://127.0.0.1:")
+)
+  throw new Error("The GitHub fixture requires the isolated Playwright app.");
+
+const original = globalThis.fetch;
+const reader = "ghu_fixture_reader";
+const writer = "ghu_fixture_writer";
+const repo = "fixtures/handbook";
+const path = "guide.md";
+const reject = () =>
+  Response.json({ error: "Unsupported fixture request" }, { status: 403 });
+let head = "a".repeat(40);
+let blob = "b".repeat(40);
+let content = "# Original";
+const tree = "c".repeat(40);
+
+globalThis.fetch = async function (input, options) {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (!["github.com", "api.github.com"].includes(url.hostname))
+    return original(input, options);
+
+  const request = new Request(input, options);
+  if (
+    url.href === "https://github.com/login/oauth/access_token" &&
+    request.method === "POST"
+  ) {
+    const body = new URLSearchParams(await request.text());
+    const publisher = body.get("client_id") === "fixture-publisher";
+    const code = createHash("sha256")
+      .update(body.get("code_verifier") ?? "")
+      .digest("base64url");
+    if (
+      (!publisher && body.get("client_id") !== "fixture-client") ||
+      body.get("client_secret") !==
+        (publisher ? "fixture-publisher-secret" : "fixture-secret") ||
+      body.get("code") !== code ||
+      body.get("redirect_uri") !== process.env.GITHUB_APP_CALLBACK_URL
+    )
+      return reject();
+    return Response.json({
+      access_token: publisher ? writer : reader,
+      token_type: "bearer",
+      expires_in: 1800,
+    });
+  }
+  if (url.origin !== "https://api.github.com") return reject();
+  const bearer = request.headers.get("authorization");
+  if (bearer !== "Bearer " + reader && bearer !== "Bearer " + writer)
+    return reject();
+  if (request.method === "GET") {
+    switch (url.pathname) {
+      case "/user/installations":
+        return Response.json({
+          total_count: 1,
+          installations: [{ id: 7, account: { login: "fixtures" } }],
+        });
+      case "/user/installations/7/repositories":
+        return Response.json({
+          total_count: 1,
+          repositories: [{ id: 301, full_name: repo, default_branch: "main" }],
+        });
+      case "/repos/" + repo + "/branches/main":
+        return Response.json({
+          name: "main",
+          commit: { sha: head, commit: { tree: { sha: tree } } },
+        });
+      case "/repos/" + repo + "/git/trees/" + tree:
+        return Response.json({
+          sha: tree,
+          truncated: false,
+          tree: [
+            {
+              type: "blob",
+              path,
+              mode: "100644",
+              sha: blob,
+              size: Buffer.byteLength(content),
+            },
+          ],
+        });
+      case "/repos/" + repo + "/git/blobs/" + blob:
+        return Response.json({
+          sha: blob,
+          size: Buffer.byteLength(content),
+          encoding: "base64",
+          content: Buffer.from(content).toString("base64"),
+        });
+    }
+    return reject();
+  }
+  if (
+    request.method !== "POST" ||
+    url.pathname !== "/graphql" ||
+    bearer !== "Bearer " + writer
+  )
+    return reject();
+  const { query, variables } = await request.json();
+  if (
+    query.trim().startsWith("query PublishingBranch") &&
+    variables.owner === "fixtures" &&
+    variables.name === "handbook" &&
+    variables.ref === "refs/heads/main"
+  )
+    return Response.json({
+      data: {
+        repository: {
+          databaseId: 301,
+          ref: { id: "branch", target: { oid: head } },
+        },
+      },
+    });
+  const inputData = variables.input;
+  const changes = inputData?.fileChanges;
+  const addition = changes?.additions?.[0];
+  if (
+    !query.trim().startsWith("mutation PublishMarkdown") ||
+    variables.path !== path ||
+    inputData.branch.id !== "branch" ||
+    inputData.expectedHeadOid !== head ||
+    changes.deletions ||
+    changes.additions.length !== 1 ||
+    addition.path !== path ||
+    Buffer.from(addition.contents, "base64").toString().trimEnd() !==
+      "# Reviewed"
+  )
+    return reject();
+  content = Buffer.from(addition.contents, "base64").toString();
+  head = "d".repeat(40);
+  blob = "e".repeat(40);
+  return Response.json({
+    data: {
+      createCommitOnBranch: { commit: { oid: head, file: { oid: blob } } },
+    },
+  });
+};

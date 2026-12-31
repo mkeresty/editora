@@ -88,6 +88,9 @@ export default defineConfig({
             COLLAB_API_SECRET: secret,
             ...(!hosted
               ? {
+                  NODE_OPTIONS: "--import=./e2e/github-fixture.mjs",
+                  GITHUB_PUBLISH_CLIENT_ID: "fixture-publisher",
+                  GITHUB_PUBLISH_CLIENT_SECRET: "fixture-publisher-secret",
                   GITHUB_APP_CLIENT_ID: "fixture-client",
                   GITHUB_APP_CLIENT_SECRET: "fixture-secret",
                   GITHUB_APP_CALLBACK_URL: `http://localhost:${PORT}/api/github/callback`,

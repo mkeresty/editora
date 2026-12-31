@@ -16,14 +16,20 @@ test("owners can start repository authorization without exposing a secret or sen
   ).toBeVisible();
   const workspace = new URL(page.url()).searchParams.get("workspaceId");
   expect(workspace).toBeTruthy();
-  await page.route("https://github.com/**", (route) =>
-    route.fulfill({ status: 200, body: "Provider fixture" }),
-  );
-  const authorization = page.waitForResponse("**/api/github/connect");
+  let authorization = "";
+  await page.route("**/api/github/connect", async (route) => {
+    const start = await route.fetch({ maxRedirects: 0 });
+    expect(start.status()).toBe(303);
+    authorization = start.headers().location;
+    await route.fulfill({
+      status: 200,
+      contentType: "text/plain",
+      body: "Provider fixture",
+    });
+  });
   await page.getByRole("button", { name: "Connect GitHub" }).click();
-  const start = await authorization;
-  expect(start.status()).toBe(303);
-  const dest = new URL(start.headers().location);
+  await expect(page.getByText("Provider fixture")).toBeVisible();
+  const dest = new URL(authorization);
   expect(dest.origin + dest.pathname).toBe(
     "https://github.com/login/oauth/authorize",
   );
@@ -36,7 +42,6 @@ test("owners can start repository authorization without exposing a secret or sen
   );
   expect(cookie?.httpOnly).toBe(true);
   expect(cookie?.value).not.toContain(dest.searchParams.get("state"));
-  await page.waitForURL("https://github.com/**");
   await page.goto("/api/github/callback?state=wrong&code=unused");
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "authorization failed",
@@ -51,4 +56,114 @@ test("anonymous document links retain their local destination through sign-in", 
   await page.goto(path);
   await expect(page).toHaveURL(/\/sign-in\?/);
   expect(new URL(page.url()).searchParams.get("next")).toBe(path);
+});
+
+test("a linked draft requires a separate publisher, current diff and explicit approval", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.E2E_HOSTED_AUTH === "1" ||
+      process.env.E2E_EXTERNAL_SERVER === "1",
+    "Requires the local GitHub transport",
+  );
+  const clients: string[] = [];
+  await page.route("https://github.com/**", (route) => route.abort());
+  await page.route("**/api/github/connect", async (route) => {
+    // The app returns its own real OAuth redirect and state cookie. Replace
+    // only the destination so the synthetic exchange stays on loopback.
+    const start = await route.fetch({ maxRedirects: 0 });
+    expect(start.status()).toBe(303);
+    const auth = new URL(start.headers().location);
+    expect(auth.origin + auth.pathname).toBe(
+      "https://github.com/login/oauth/authorize",
+    );
+    clients.push(auth.searchParams.get("client_id")!);
+    const callback = new URL(auth.searchParams.get("redirect_uri")!);
+    expect(callback.origin).toBe(new URL(page.url()).origin);
+    callback.searchParams.set("state", auth.searchParams.get("state")!);
+    callback.searchParams.set("code", auth.searchParams.get("code_challenge")!);
+    await route.fulfill({
+      response: start,
+      headers: { ...start.headers(), location: callback.href },
+    });
+  });
+
+  await signUp(page, "Github Owner");
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await page.getByRole("menuitem", { name: "Import from GitHub" }).click();
+  const connect = page.getByRole("button", { name: "Connect GitHub" });
+  await connect.click();
+  const publisher = page.getByRole("button", { name: "Connect publisher" });
+  await expect(publisher).toBeVisible();
+  const github = page.url();
+  const compare = async () => {
+    const repository = page.getByLabel("Repository", { exact: true });
+    const path = page.getByLabel("Markdown file", { exact: true });
+    await expect(async () => {
+      await repository.fill("fixtures/handbook");
+      await path.fill("guide.md");
+      expect(await repository.inputValue()).toBe("fixtures/handbook");
+      expect(await path.inputValue()).toBe("guide.md");
+    }).toPass({ timeout: 5000 });
+    await page.getByRole("button", { name: "Import or compare" }).click();
+  };
+  await compare();
+  await expect(page).toHaveURL(/\/app\/doc\//, { timeout: 15000 });
+  const doc = page.url();
+  const edit = async (text: string) => {
+    await expect(page.locator(".tiptap-prose")).toBeEditable({
+      timeout: 30000,
+    });
+    await page.getByRole("button", { name: "Markdown source" }).click();
+    await page.getByLabel("Document markdown source").fill(text);
+    await expect(page.getByText(/Saved \d/)).toBeVisible();
+  };
+  await expect(page.locator(".tiptap-prose h1")).toHaveText("Original");
+  await edit("# Draft");
+  await page.goto(github);
+  await compare();
+  await expect(page.getByText("+ # Draft", { exact: true })).toBeVisible();
+  const commit = page.getByRole("button", { name: "Commit to GitHub" });
+  await expect(commit).toHaveCount(0);
+  await publisher.click();
+  await expect(page.getByText(/Publisher connected/)).toBeVisible();
+  expect(clients).toEqual(["fixture-client", "fixture-publisher"]);
+  await compare();
+  await expect(commit).toBeVisible();
+  const approve = page.getByRole("checkbox", {
+    name: /I reviewed the saved Markdown/,
+  });
+  await commit.click();
+  expect(await approve.evaluate((element) => element.matches(":invalid"))).toBe(
+    true,
+  );
+  const other = await page.context().newPage();
+  await other.goto(doc);
+  await expect(other.locator(".tiptap-prose h1")).toHaveText("Draft");
+  await other.getByRole("button", { name: "Markdown source" }).click();
+  await other.getByLabel("Document markdown source").fill("# Reviewed");
+  await expect(other.getByText(/Saved \d/)).toBeVisible();
+  await other.close();
+  await approve.check();
+  await commit.click();
+  await expect(
+    page.getByText(/The saved draft, branch or access changed/),
+  ).toBeVisible();
+  await compare();
+  await expect(page.getByText("+ # Reviewed", { exact: true })).toBeVisible();
+  await approve.check();
+  await commit.click();
+  await expect(page.getByText(/Committed to GitHub/)).toBeVisible();
+  await compare();
+  await expect(page.getByText("The saved draft matches GitHub.")).toBeVisible();
+  await expect(commit).toHaveCount(0);
+  await page.getByRole("button", { name: "End GitHub session" }).click();
+  await page.waitForURL(/\/app$/);
+  await page.goto(github);
+  await expect(connect).toBeVisible();
+  expect(
+    (await page.context().cookies()).filter((cookie) =>
+      cookie.name.startsWith("github_"),
+    ),
+  ).toEqual([]);
 });
