@@ -13,6 +13,7 @@ import {
   parseGithubDirectory,
   type GithubDirectory,
 } from "./directories";
+import { checkInput } from "./import";
 import { importFile, lockDestination } from "./source";
 import { refreshSyncGrant, type SyncGrant } from "./sync-auth";
 import { syncCommit, syncRead, syncTree } from "./sync-provider";
@@ -46,8 +47,20 @@ const prefix = (d: GithubDirectory) => (d.directory ? d.directory + "/" : "");
 const binding = (d: GithubDirectory) =>
   JSON.stringify([d.repositoryId, d.repository, d.branch, d.directory]);
 export function syncAllowed(repository: string) {
-  return !!process.env.GITHUB_SYNC_REPOSITORIES?.split(",").some(
-    (s) => s.trim().toLowerCase() === repository.toLowerCase(),
+  const scope = process.env.GITHUB_SYNC_REPOSITORIES?.trim();
+  if (!scope) return false;
+  try {
+    checkInput({ repository, path: "" }, true);
+  } catch {
+    return false;
+  }
+  // This gate controls rollout only. syncTree and syncCommit still check
+  // the publisher installation, repository identity and user permissions.
+  return (
+    scope === "*" ||
+    scope
+      .split(",")
+      .some((s) => s.trim().toLowerCase() === repository.toLowerCase())
   );
 }
 function enabled(workspaceId: string, d: GithubDirectory) {

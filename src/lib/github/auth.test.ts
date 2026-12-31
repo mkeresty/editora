@@ -443,6 +443,28 @@ it("limits a pilot to the configured workspaces, including direct OAuth requests
   }
 });
 
+it("opens registration to all owners without granting access to other workspaces", async () => {
+  vi.stubEnv("GITHUB_WORKSPACE_IDS", " * ");
+  const other = crypto.randomUUID();
+  expect(githubConfigured(workspace)).toBe(true);
+  expect(githubConfigured(other)).toBe(true);
+  expect((await connect(app, other)).status).toBe(403);
+  expect((await connect()).status).toBe(303);
+  expect(mocks.canImport).toHaveBeenCalledWith(owner, other);
+  vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "");
+  expect(githubConfigured(workspace)).toBe(false);
+});
+
+it("requires a standalone wildcard to expand the workspace allowlist", async () => {
+  const other = crypto.randomUUID();
+  vi.stubEnv("GITHUB_WORKSPACE_IDS", " " + workspace + ", *");
+  expect(githubConfigured(workspace)).toBe(true);
+  expect(githubConfigured(other)).toBe(false);
+  vi.stubEnv("GITHUB_WORKSPACE_IDS", "  ");
+  expect((await connect()).status).toBe(403);
+  expect(mocks.session).not.toHaveBeenCalled();
+});
+
 describe("automatic folder sync consent", () => {
   const folderId = crypto.randomUUID();
   const response = {

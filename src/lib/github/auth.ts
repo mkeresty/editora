@@ -55,9 +55,13 @@ export function githubConfig(publishing = false) {
 type Config = NonNullable<ReturnType<typeof githubConfig>>;
 
 export function githubConfigured(workspaceId?: string): boolean {
-  const scope = process.env.GITHUB_WORKSPACE_IDS;
+  // Public availability never replaces the per-request owner check below.
+  // Only a standalone wildcard opens the rollout. A typo in a pilot list
+  // must not silently expand its audience.
+  const scope = process.env.GITHUB_WORKSPACE_IDS?.trim();
   if (
     scope !== undefined &&
+    scope !== "*" &&
     (!workspaceId || !scope.split(",").some((id) => id.trim() === workspaceId))
   )
     return false;
