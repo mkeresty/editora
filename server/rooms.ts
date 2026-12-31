@@ -47,6 +47,24 @@ export function createRoomServer(options: {
   if (!secret || !appUrl)
     throw new Error("APP_URL and COLLAB_API_SECRET are required");
   const rooms = new WeakMap<Document, Room>();
+  let lastProbe: { until: number; result: Promise<boolean> } | undefined;
+
+  function ready() {
+    if (lastProbe && lastProbe.until > Date.now()) return lastProbe.result;
+    // Coalesce public probes. Do not let the caller select the request target.
+    const result = fetch(new URL("/api/collab/health", appUrl), {
+      headers: { "x-collab-secret": secret },
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    })
+      .then(
+        async (response) =>
+          response.ok && (await response.json()).protocol === 1,
+      )
+      .catch(() => false);
+    lastProbe = { until: Date.now() + 10_000, result };
+    return result;
+  }
   type Client = Connection<CollabTicketPayload>;
   const leases = new WeakMap<Client, ReturnType<typeof setTimeout>>();
 
@@ -105,6 +123,18 @@ export function createRoomServer(options: {
     stopOnSignals: options.stopOnSignals ?? true,
     debounce: options.debounce ?? 900,
     maxDebounce: 5_000,
+
+    async onRequest({ request, response }) {
+      if (request.url !== "/healthz") return;
+      const ok = await ready();
+      response.writeHead(ok ? 200 : 503, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      });
+      response.end(JSON.stringify({ ok }));
+      // A falsy rejection tells Hocuspocus the hook finished the response.
+      return Promise.reject();
+    },
 
     async onAuthenticate({ token, documentName, connectionConfig }) {
       const payload = token ? await verifyCollabTicket(token, secret) : null;

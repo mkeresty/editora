@@ -1,11 +1,15 @@
 import { defineConfig } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const external = process.env.E2E_EXTERNAL_SERVER === "1";
 const hosted = process.env.E2E_HOSTED_AUTH === "1";
 const database = process.env.TEST_DATABASE_URL;
 const secret = randomUUID();
+// Workers and the local Next.js process use the same disposable data key.
+// Never copy a deployed key from a developer's environment into test data.
+process.env.EDITORIAL_TEST_KEY ??= randomBytes(32).toString("base64");
+process.env.CONTENT_ENCRYPTION_KEY = process.env.EDITORIAL_TEST_KEY;
 const authUrl = "http://127.0.0.1:3198";
 
 if (
@@ -53,6 +57,7 @@ export default defineConfig({
           timeout: 90_000,
           env: {
             DATABASE_URL: database ?? "",
+            CONTENT_ENCRYPTION_KEY: process.env.EDITORIAL_TEST_KEY,
             NEXT_PUBLIC_COLLAB_HOST: "127.0.0.1:1999",
             COLLAB_API_SECRET: secret,
             ...(!hosted

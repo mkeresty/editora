@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "db:encrypt": "bun scripts/encrypt.ts",
     "db:generate": "bunx --bun drizzle-kit generate",
     "db:migrate": "bun scripts/migrate.ts",
     "db:studio": "bunx --bun drizzle-kit studio"
