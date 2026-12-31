@@ -2,7 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { document, folder, githubSource, workspaceMember } from "@/db/schema";
-import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
+import {
+  MAX_MARKDOWN_BYTES,
+  readMarkdownFile,
+} from "@/features/documents/markdown-file";
 import { buildGithubSnapshot } from "@/lib/collaboration/room";
 import { notifyGithubRooms } from "@/lib/collaboration/github-rooms";
 import { recordDocumentVersion } from "@/lib/history/record";
@@ -13,6 +16,7 @@ import {
   parseGithubDirectory,
   type GithubDirectory,
 } from "./directories";
+import { mergeMarkdown } from "./merge";
 import { checkInput } from "./import";
 import { importFile, lockDestination } from "./source";
 import { refreshSyncGrant, type SyncGrant } from "./sync-auth";
@@ -29,6 +33,10 @@ type State = {
   status: "pending" | "active" | "conflict" | "error";
   lastRun: string | null;
   conflicts: string[];
+  // Encrypted with the existing sync state. Remember only fingerprints, not
+  // downloaded bodies. A blocked file must not consume the next pass's budget.
+  blocked?: { path: string; revision: string }[];
+  connectionId?: string;
   linked: Link[];
   seen: string[];
   notify: string[];
@@ -123,6 +131,7 @@ export async function enableGithubSync(
       folderId,
       grant,
       binding: binding(d),
+      connectionId: randomUUID(),
       status: "pending",
       lastRun: null,
       conflicts: [],
@@ -165,10 +174,20 @@ export async function getGithubSyncStates(userId: string, workspaceId: string) {
       status,
       lastRun,
       conflicts,
+      blocked,
       linked,
     } = JSON.parse(row.githubSync!) as State;
     return id === workspaceId && folderId === row.id
-      ? [{ folderId, status, lastRun, conflicts, linked }]
+      ? [
+          {
+            folderId,
+            status,
+            lastRun,
+            conflicts,
+            linked,
+            reviewable: blocked?.map((b) => b.path),
+          },
+        ]
       : [];
   });
 }
@@ -268,6 +287,27 @@ function filename(n: Note, d: GithubDirectory) {
   );
 }
 
+function revisionFor(
+  s: State,
+  n: Pick<Note, "id" | "identity" | "base" | "contentMd">,
+  upstream: string,
+) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        s.connectionId,
+        s.folderId,
+        s.binding,
+        n.id,
+        n.identity,
+        n.base,
+        blob(n.contentMd),
+        upstream,
+      ]),
+    )
+    .digest("hex");
+}
+
 async function prepare(s: State, d: GithubDirectory) {
   const { token } = s.grant;
   const tree = await syncTree(token, d);
@@ -277,28 +317,45 @@ async function prepare(s: State, d: GithubDirectory) {
   const seen = new Set(s.seen);
   const needed = tree.files.filter(({ path, blobSha }) => {
     const n = mapped.get(path);
-    return n
-      ? n.base !== blobSha && blob(n.contentMd) === n.base
-      : !seen.has(path);
+    if (!n) return !seen.has(path);
+    if (n.base === blobSha || blob(n.contentMd) === blobSha) return false;
+    return !s.blocked?.some(
+      (b) => b.path === path && b.revision === revisionFor(s, n, blobSha),
+    );
   });
   // Unreadable blobs should not block later files in a large directory.
   const retry = new Set(s.failedReads);
   needed.sort((a, b) => Number(retry.has(a.path)) - Number(retry.has(b.path)));
   const reads = new Map<string, string>();
+  const merges = new Map<string, { revision: string; result: string | null }>();
   const failed = new Set(
     needed.filter((f) => retry.has(f.path)).map((f) => f.path),
   );
   await Promise.all(
     needed.slice(0, 10).map(async ({ path, blobSha }) => {
       try {
-        reads.set(path, await syncRead(token, d.repository, path, blobSha));
+        const incoming = await syncRead(token, d.repository, path, blobSha);
+        reads.set(path, incoming);
         failed.delete(path);
+        const n = mapped.get(path);
+        if (n?.base && blob(n.contentMd) !== n.base) {
+          const revision = revisionFor(s, n, blobSha);
+          let result: string | null = null;
+          try {
+            // syncRead pins and verifies the exact Git blob, even after a rebase.
+            const base = await syncRead(token, d.repository, path, n.base);
+            result = mergeMarkdown(base, n.contentMd, incoming);
+          } catch {
+            // If the ancestor is unavailable, require an explicit human choice.
+          }
+          merges.set(path, { revision, result });
+        }
       } catch {
         failed.add(path);
       }
     }),
   );
-  return { remote, reads, failed, head: tree.commitSha };
+  return { remote, reads, merges, failed, head: tree.commitSha };
 }
 
 // Persist first-publication destinations before sending a mutation. If
@@ -353,6 +410,209 @@ async function updateBase(
     .set({ blobSha, commitSha })
     .where(eq(githubSource.documentId, documentId));
 }
+// Caller holds the document and source row locks. Archive both originals
+// before changing either the durable Yjs snapshot or the published base.
+async function applyMarkdown(
+  tx: Tx,
+  s: State,
+  doc: typeof document.$inferSelect,
+  userId: string,
+  upstream: string,
+  result: string,
+) {
+  const before = {
+    documentId: doc.id,
+    title: doc.title,
+    contentMd: doc.contentMd,
+    updatedBy: doc.updatedBy,
+  };
+  await recordDocumentVersion(tx, before, true);
+  if (result !== upstream)
+    await recordDocumentVersion(
+      tx,
+      { ...before, contentMd: upstream, updatedBy: s.userId },
+      true,
+    );
+  if (doc.contentMd !== result) {
+    const ydocState = buildGithubSnapshot(doc, result);
+    await tx
+      .update(document)
+      .set({
+        contentMd: result,
+        ydocState,
+        updatedBy: userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(document.id, doc.id));
+    if (!s.notify.includes(doc.id)) s.notify.push(doc.id);
+  }
+  await recordDocumentVersion(
+    tx,
+    { ...before, contentMd: result, updatedBy: userId },
+    true,
+  );
+}
+
+const outdated =
+  "The note or GitHub file changed. Reload both versions before resolving.";
+const unavailable =
+  "Could not load this conflict. Check sync access and reload the versions.";
+
+async function reviewTarget(
+  tx: Tx,
+  userId: string,
+  workspaceId: string,
+  folderId: string,
+  path: string,
+) {
+  const row = await locked(tx, folderId);
+  if (
+    !row?.d ||
+    row.state.workspaceId !== workspaceId ||
+    !row.state.conflicts.includes(path) ||
+    !(await authorized(tx, row.state, row.d))
+  )
+    return;
+  const { state: s, d } = row;
+  const [owner] = await tx
+    .select({ id: workspaceMember.id })
+    .from(workspaceMember)
+    .where(member(userId, workspaceId))
+    .for("share");
+  const link = s.linked.find((l) => l.path === path);
+  if (!owner || !link) return;
+  const [current] = await tx
+    .select()
+    .from(document)
+    .innerJoin(githubSource, eq(document.id, githubSource.documentId))
+    .where(
+      and(
+        eq(document.id, link.documentId),
+        eq(document.workspaceId, workspaceId),
+        eq(document.folderId, folderId),
+      ),
+    )
+    .for("update");
+  if (!current) return;
+  const { document: doc, github_source: source } = current;
+  const identity = JSON.stringify([
+    workspaceId,
+    d.repositoryId,
+    d.branch,
+    path,
+  ]);
+  if (source.identity !== identity || source.repository !== d.repository)
+    return;
+  return { d, s, doc, source };
+}
+
+type ReviewFailure = { ok: false; error: string };
+type Reviewed = { ok: true; local: string; remote: string; revision: string };
+
+export async function reviewGithubConflict(
+  userId: string,
+  workspaceId: string,
+  folderId: string,
+  path: string,
+  decision?: { revision: string; contentMd: string },
+): Promise<ReviewFailure | Reviewed> {
+  const stale = { ok: false, error: outdated } as const;
+  const failure = { ok: false, error: unavailable } as const;
+  if (!isUuid(workspaceId) || !isUuid(folderId) || typeof path !== "string")
+    return failure;
+  if (decision) {
+    const { contentMd, revision } = decision;
+    const invalid = {
+      ok: false,
+      error: "Use valid Markdown up to 512 KiB, then reload versions and try again.",
+    } as const;
+    if (
+      typeof contentMd !== "string" ||
+      typeof revision !== "string" ||
+      Buffer.byteLength(contentMd) > MAX_MARKDOWN_BYTES
+    )
+      return invalid;
+    const form = new FormData();
+    form.set("file", new File([contentMd], "resolution.md"));
+    const checked = await readMarkdownFile(form);
+    if (!checked.ok || checked.contentMd !== contentMd) return invalid;
+  }
+  try {
+    // Never wait for GitHub under a document lock. The regular worker
+    // rotates expiring credentials. Reject stopped/rebound connections.
+    const target = await db.transaction(async (tx) => {
+      const t = await reviewTarget(tx, userId, workspaceId, folderId, path);
+      if (!t) return;
+      return {
+        token: t.s.grant.token,
+        d: t.d,
+        binding: t.s.binding,
+        connectionId: t.s.connectionId,
+      };
+    });
+    if (!target) return stale;
+    const tree = await syncTree(target.token, target.d);
+    const upstream = tree.files.find((f) => f.path === path)?.blobSha;
+    if (!upstream) return stale;
+    const remote = await syncRead(
+      target.token,
+      target.d.repository,
+      path,
+      upstream,
+    );
+    const result = await db.transaction(async (tx) => {
+      const t = await reviewTarget(tx, userId, workspaceId, folderId, path);
+      if (!t) return;
+      const { doc, source, s } = t;
+      if (
+        s.binding !== target.binding ||
+        s.connectionId !== target.connectionId ||
+        s.grant.token !== target.token ||
+        upstream === source.blobSha ||
+        blob(doc.contentMd) === source.blobSha ||
+        remote === doc.contentMd
+      )
+        return;
+      const revision = revisionFor(
+        s,
+        {
+          id: doc.id,
+          base: source.blobSha,
+          identity: source.identity,
+          contentMd: doc.contentMd,
+        },
+        upstream,
+      );
+      if (decision) {
+        if (revision !== decision.revision) return;
+        if (s.lease && s.lease.until > Date.now())
+          return { busy: true } as const;
+        // Fence off an expired worker before it can publish an old plan.
+        delete s.lease;
+        await applyMarkdown(tx, s, doc, userId, remote, decision.contentMd);
+        await updateBase(tx, doc.id, upstream, tree.commitSha);
+        s.conflicts = s.conflicts.filter((p) => p !== path);
+        s.blocked = s.blocked?.filter((b) => b.path !== path);
+        s.status = s.conflicts.length ? "conflict" : "pending";
+        await persist(tx, s);
+      }
+      return { docId: doc.id, local: doc.contentMd, revision };
+    });
+    if (!result) return stale;
+    if ("busy" in result)
+      return {
+        ok: false,
+        error: "A sync is running. Reload versions in a moment before applying again.",
+      };
+    // The persisted notification is retried by the worker on failure.
+    if (decision && decision.contentMd !== result.local)
+      await notifyGithubRooms([result.docId]).catch(() => {});
+    return { ok: true, local: result.local, remote, revision: result.revision };
+  } catch {
+    return failure;
+  }
+}
+
 async function reconcile(
   tx: Tx,
   s: State,
@@ -365,6 +625,7 @@ async function reconcile(
   const links = new Map<string, string>();
   const seen = new Set(s.seen);
   const conflicts = new Set<string>();
+  const blocked: NonNullable<State["blocked"]> = [];
   const writes: {
     path: string;
     contentMd: string;
@@ -380,10 +641,7 @@ async function reconcile(
     const upstream = remote.get(path);
     const hash = blob(n.contentMd);
     if (upstream === n.base && hash === upstream) continue;
-    if (
-      !upstream ||
-      (hash !== upstream && hash !== n.base && upstream !== n.base)
-    ) {
+    if (!upstream) {
       conflicts.add(path);
       continue;
     }
@@ -399,7 +657,32 @@ async function reconcile(
       writes.push({ ...n, path });
       continue;
     }
-    const contentMd = reads.get(path);
+    const incoming = reads.get(path);
+    let contentMd = incoming;
+    if (hash !== upstream && hash !== n.base) {
+      const revision = revisionFor(s, n, upstream);
+      const merge = plan.merges.get(path);
+      if (
+        s.blocked?.some((b) => b.path === path && b.revision === revision) ||
+        (merge?.revision === revision && merge.result === null)
+      ) {
+        conflicts.add(path);
+        blocked.push({ path, revision });
+        continue;
+      }
+      // The editor may have changed since prepare(), or this path may
+      // still be waiting for a read slot. Never apply an unreviewed blob.
+      if (
+        merge?.revision !== revision ||
+        merge.result === null ||
+        incoming === undefined ||
+        Date.now() - n.updatedAt.getTime() < 5000
+      ) {
+        pending = true;
+        continue;
+      }
+      contentMd = merge.result;
+    }
     if (hash !== upstream && contentMd === undefined) {
       pending = true;
       continue;
@@ -413,32 +696,23 @@ async function reconcile(
     if (
       !current ||
       current.document.folderId !== folderId ||
+      current.document.workspaceId !== workspaceId ||
+      current.github_source.identity !== n.identity ||
       current.document.contentMd !== n.contentMd ||
       current.github_source.blobSha !== n.base
     ) {
       pending = true;
       continue;
     }
-    if (hash !== upstream && contentMd !== undefined) {
-      const doc = current.document;
-      const snapshot = {
-        documentId: n.id,
-        title: doc.title,
-        contentMd: doc.contentMd,
-        updatedBy: doc.updatedBy,
-      };
-      const ydocState = buildGithubSnapshot(doc, contentMd);
-      await recordDocumentVersion(tx, snapshot, true);
-      await tx
-        .update(document)
-        .set({ contentMd, ydocState, updatedBy: userId, updatedAt: new Date() })
-        .where(eq(document.id, n.id));
-      await recordDocumentVersion(
-        tx,
-        { ...snapshot, contentMd, updatedBy: userId },
-        true,
-      );
-      s.notify.push(n.id);
+    if (
+      hash !== upstream &&
+      contentMd !== undefined &&
+      incoming !== undefined
+    ) {
+      await applyMarkdown(tx, s, current.document, userId, incoming, contentMd);
+      // The new base is what GitHub actually contains. If the merged
+      // draft differs, the next pass publishes it with the normal head guard.
+      if (contentMd !== incoming) pending = true;
     }
     await updateBase(tx, n.id, upstream, head);
   }
@@ -599,6 +873,7 @@ async function reconcile(
   s.seen = [...seen];
   s.linked = Array.from(links, ([path, documentId]) => ({ path, documentId }));
   s.conflicts = [...conflicts];
+  s.blocked = blocked;
   s.status = failed.size
     ? "error"
     : conflicts.size

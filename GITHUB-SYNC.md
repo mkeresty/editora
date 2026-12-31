@@ -16,7 +16,15 @@ Use fewer than 500 regular, non-executable UTF-8 Markdown files of up to 512 KiB
 
 The worker waits for five seconds of quiet before publishing. A pass can read up to ten changed files and send up to ten notes. The worker schedules its next pass 30 seconds after the previous one ends. Large changes can take multiple passes. A change on one side travels to the unchanged side. Matching content advances the shared baseline. A conditional commit checks the current branch head before writing.
 
-Open **Browse GitHub** to check sync status, see paths needing review or **Stop sync**. Closing the browser and ending the GitHub browser session leave automatic sync running. Deleting a file or note never deletes its counterpart automatically. When both copies changed, sync leaves both intact. Compare them and make their Markdown identical to resume that path.
+Open **Browse GitHub** to check sync status, see paths needing review or **Stop sync**. Closing the browser and ending the GitHub browser session leave automatic sync running. Deleting a file or note never deletes its counterpart automatically.
+
+### Resolve concurrent edits
+
+Editora compares both copies with the last synced Markdown. It can merge independent changes, including edits to different words in the same paragraph. For example, changing the meeting place in Editora and the day on GitHub can update both in the open note. The worker publishes the result on a later pass if it differs from GitHub.
+
+When edits overlap, the common version is unavailable or the comparison is too complex, that file pauses. Other files keep syncing. A workspace owner can open **Browse GitHub → Needs review → Review conflict**, compare the highlighted changes, then choose **Use Editora** or **Use GitHub** or edit **Resolved Markdown** directly. Check the whole file before selecting **Apply resolution**. If either copy has changed since review, reload the versions and check the draft again.
+
+Editora saves both inputs in encrypted document history when it merges or applies a resolution. GitHub receives the final Markdown through the usual branch check. Missing files and path collisions require separate attention.
 
 ## Manual mode
 

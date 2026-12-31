@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
-import { document, workspace, workspaceMember } from "@/db/schema";
+import {
+  document,
+  documentVersion,
+  folder as folders,
+  workspace,
+  workspaceMember,
+} from "@/db/schema";
 import { captureRoom, loadRoom } from "@/lib/collaboration/room";
 import { workspaceFixture } from "@/lib/workspaces/test-fixture";
 
@@ -29,6 +35,7 @@ function blob(body: string) {
 const repository = "docs/handbook";
 const original = "notes/start.md";
 const nested = "notes/guide/next.md";
+const blobs = new Map<string, string>();
 const remote = new Map([
   [original, "Start"],
   [nested, "Next"],
@@ -47,7 +54,10 @@ const commit = vi.fn(
     changes: FileChange[],
   ) => {
     expect(base).toBe(head);
-    for (const { path, contentMd } of changes) remote.set(path, contentMd);
+    for (const { path, contentMd } of changes) {
+      remote.set(path, contentMd);
+      blobs.set(blob(contentMd), contentMd);
+    }
     return advance();
   },
 );
@@ -58,7 +68,8 @@ vi.mock("./sync-provider", () => ({
   })),
   syncRead: async (_token: string, repo: string, path: string, sha: string) => {
     expect(repo).toBe(repository);
-    const body = remote.get(path)!;
+    const body = blobs.get(sha) ?? remote.get(path)!;
+    blobs.set(blob(body), body);
     expect(blob(body)).toBe(sha);
     return body;
   },
@@ -76,6 +87,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       const {
         enableGithubSync,
         runGithubSync,
+        reviewGithubConflict,
         stopGithubSync,
         getGithubSyncStates,
       } = await import("./sync");
@@ -203,6 +215,129 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       await tick();
       expect(remote.get("notes/retry.md")).toBe("Subsequent edit");
       expect(remote.size).toBe(4);
+      const history = async () =>
+        (
+          await f.db
+            .select()
+            .from(documentVersion)
+            .where(eq(documentVersion.documentId, primary))
+        ).map((v) => v.contentMd);
+      const base = "A red bike rolls.";
+      remote.set(original, base);
+      advance();
+      await tick();
+      await edit(primary, "A blue bike rolls.");
+      remote.set(original, "A red bike stops.");
+      advance();
+      expect((await tick()).status).toBe("pending");
+      const merged = await get(primary);
+      expect(merged.contentMd).toBe("A blue bike stops.");
+      const room = new Y.Doc();
+      loadRoom(room, merged);
+      expect(captureRoom(room).contentMd).toBe(merged.contentMd);
+      expect(await history()).toEqual(
+        expect.arrayContaining([
+          "A blue bike rolls.",
+          "A red bike stops.",
+          merged.contentMd,
+        ]),
+      );
+      expect(remote.get(original)).toBe("A red bike stops.");
+      const age = () =>
+        f.db
+          .update(document)
+          .set({ updatedAt: new Date(Date.now() - 60000) })
+          .where(eq(document.id, primary));
+      await age();
+      await tick();
+      expect(remote.get(original)).toBe(merged.contentMd);
+      const review = (
+        userId = f.owner,
+        decision?: { revision: string; contentMd: string },
+      ) =>
+        reviewGithubConflict(
+          userId,
+          f.workspaceId,
+          folder.id,
+          original,
+          decision,
+        );
+      for (const [index, choice] of ["custom", "remote", "local"].entries()) {
+        const left = "Local" + index;
+        const right = "Remote" + index;
+        await edit(primary, left);
+        remote.set(original, right);
+        advance();
+        const paused = await tick();
+        expect(paused.reviewable).toEqual([original]);
+        expect((await tick()).reviewable).toEqual([original]);
+        const result = await review();
+        if (!result.ok) throw Error(result.error);
+        expect(result).toMatchObject({ local: left, remote: right });
+        const resolution = { revision: result.revision, contentMd: "Combined" };
+        for (const denied of [f.viewer, f.editor, f.outsider]) {
+          expect((await review(denied)).ok).toBe(false);
+          expect((await review(denied, resolution)).ok).toBe(false);
+        }
+        expect(
+          (await review(f.owner, { ...resolution, contentMd: "\0" })).ok,
+        ).toBe(false);
+        if (choice === "custom") {
+          await edit(primary, "Local-revised");
+          expect((await review(f.owner, resolution)).ok).toBe(false);
+          const revised = await review();
+          if (!revised.ok) throw Error(revised.error);
+          remote.set(original, "Remote-revised");
+          advance();
+          expect(
+            (
+              await review(f.owner, {
+                ...resolution,
+                revision: revised.revision,
+              })
+            ).ok,
+          ).toBe(false);
+          expect((await get(primary)).contentMd).toBe("Local-revised");
+          expect(remote.get(original)).toBe("Remote-revised");
+        }
+        const fresh = await review();
+        if (!fresh.ok) throw Error(fresh.error);
+        const contentMd =
+          choice === "custom"
+            ? "Combined"
+            : fresh[choice as "local" | "remote"];
+        const decision = { revision: fresh.revision, contentMd };
+        const stored = (
+          await f.db.select().from(folders).where(eq(folders.id, folder.id))
+        )[0];
+        const lease = (until: number) =>
+          f.db
+            .update(folders)
+            .set({
+              githubSync: JSON.stringify({
+                ...JSON.parse(stored.githubSync!),
+                lease: { id: "old", until },
+              }),
+            })
+            .where(eq(folders.id, folder.id));
+        await lease(Date.now() + 60000);
+        expect((await review(f.owner, decision)).ok).toBe(false);
+        await lease(0);
+        expect((await review(f.owner, decision)).ok).toBe(true);
+        const after = (
+          await f.db.select().from(folders).where(eq(folders.id, folder.id))
+        )[0];
+        expect(JSON.parse(after.githubSync!).lease).toBeUndefined();
+        expect((await review(f.owner, decision)).ok).toBe(false);
+        expect((await get(primary)).contentMd).toBe(contentMd);
+        expect(await history()).toEqual(
+          expect.arrayContaining([fresh.local, fresh.remote, contentMd]),
+        );
+        expect((await state())?.conflicts).toEqual([]);
+        await age();
+        expect((await tick()).status).toBe("active");
+        expect(remote.get(original)).toBe(contentMd);
+      }
       const writes = commit.mock.calls.length;
       await tick();
       expect(commit).toHaveBeenCalledTimes(writes);
@@ -267,14 +402,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       for (let i = 0; i < 97; i++)
         await add(f.owner, f.workspaceId, "backlog/" + i);
       const other = crypto.randomUUID();
-      await f.db
-        .insert(workspace)
-        .values({
-          id: other,
-          createdBy: f.outsider,
-          name: "Independent team",
-          slug: other,
-        });
+      await f.db.insert(workspace).values({
+        id: other,
+        createdBy: f.outsider,
+        name: "Independent team",
+        slug: other,
+      });
       await f.db
         .insert(workspaceMember)
         .values({ workspaceId: other, userId: f.outsider, role: "owner" });

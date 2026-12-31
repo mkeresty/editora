@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import postgres from "postgres";
-import { expect, signUp, test } from "./fixtures";
+import { documentText, expect, signUp, test } from "./fixtures";
+import { invite, join } from "./room-fixture";
 
 test("owners can start repository authorization without exposing a secret or sending a workspace ID to GitHub", async ({
   page,
@@ -624,7 +625,9 @@ test("GitHub only saves without a hosted copy and preserves conflicting drafts i
 test("folder sync merges independent edits and resolves overlapping edits in an open room", async ({
   page,
   request,
+  browser,
 }) => {
+  test.setTimeout(120_000);
   await githubFixture(page);
   await signUp(page, "Review owner");
   await page.getByRole("link", { name: "Import from GitHub" }).click();
@@ -692,11 +695,23 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
   }).toPass({ timeout: 20000 });
 
   const room = await page.context().newPage();
+  const peer = await browser.newPage();
   try {
     await room.goto((await link.getAttribute("href"))!);
     const editor = room.locator(".tiptap-prose");
     await expect(editor).toHaveText("Meet in Kyoto on Sunday.");
     await expect(editor).toBeEditable();
+    const invitation = await invite(room);
+    await signUp(peer, "Second writer");
+    await join(peer, invitation);
+    await peer.goto(room.url());
+    const peerEditor = peer.locator(".tiptap-prose");
+    await expect(peerEditor).toBeEditable();
+    const expectBoth = async (text: string) => {
+      for (const target of [editor, peerEditor])
+        await expect.poll(() => documentText(target)).toBe(text);
+    };
+    await expectBoth("Meet in Kyoto on Sunday.");
     const edit = async (text: string) => {
       await editor.fill(text);
       await expect(room.getByText(/Saved \d/)).toBeVisible();
@@ -705,7 +720,7 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
     await edit("Meet in Osaka on Sunday.");
     await push("Meet in Kyoto on Monday.");
     await expectPublished("Meet in Osaka on Monday.");
-    await expect(editor).toHaveText("Meet in Osaka on Monday.");
+    await expectBoth("Meet in Osaka on Monday.");
 
     await edit("Meet in Tokyo on Monday.");
     await push("Meet in Kobe on Monday.");
@@ -714,7 +729,7 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
       await page.reload();
       await expect(button("Review conflict")).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 20000 });
-    await expect(editor).toHaveText("Meet in Tokyo on Monday.");
+    await expectBoth("Meet in Tokyo on Monday.");
     expect((await direct("read")).markdown).toBe("Meet in Kobe on Monday.");
     await button("Review conflict").click();
     const draft = page.getByLabel("Resolved Markdown", { exact: true });
@@ -731,7 +746,7 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
     await button("Apply resolution").click();
     const review = page.getByRole("region", { name: /Resolve conflict/ });
     await expect(review.getByRole("alert")).toBeVisible();
-    await expect(editor).toHaveText("Meet in Tokyo on Monday.");
+    await expectBoth("Meet in Tokyo on Monday.");
     expect((await direct("read")).markdown).toBe("Meet in Nara on Monday.");
     await button("Reload versions").click();
     await expect(
@@ -741,7 +756,7 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
     const merged = "Meet in Tokyo on Monday. Then take the train to Nara.";
     await draft.fill(merged);
     await button("Apply resolution").click();
-    await expect(editor).toHaveText(merged);
+    await expectBoth(merged);
     await expectPublished(merged);
     await page.reload();
     await expect(button("Review conflict")).toHaveCount(0);
@@ -749,6 +764,7 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
     await button("Stop sync").click();
     await expect(button("Stop sync")).toHaveCount(0);
   } finally {
+    await peer.close();
     await room.close();
   }
 });

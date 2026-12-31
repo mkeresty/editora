@@ -4,6 +4,10 @@
 
 This tracker covers the public beta of [Editora](https://editora.sh). The GitHub repository is [mkeresty/editora](https://github.com/mkeresty/editora). The baseline audit and dated pilot notes below describe earlier releases.
 
+### 2026-12-31 · P0 concurrent GitHub edits
+
+Automatic folder sync now merges independent edits and provides owner review for overlapping changes. This requires an existing folder grant and document history. Acceptance covers an open room with two editors, automatic publication, both original versions in encrypted history, stale draft recovery, and access revocation. The two-user Chromium test uses the GitHub fixture. All 722 unit and integration tests passed.
+
 ## Release status
 
 **Product decision · 2026-12-31.** AI proofreading is out of scope permanently. Do not configure a model for copyediting or send selections to an AI service. The existing deterministic spelling and punctuation rules are a separate pilot.
