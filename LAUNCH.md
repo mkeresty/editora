@@ -1,14 +1,20 @@
-# Editorial.sh launch
+# Editora launch
 
 **Multiplayer is a P0 release gate.** Two independent writers must be able to join, edit, disconnect, resume and recover the same Markdown. A viewer must be able to follow along without acquiring edit rights. Shipping the editor alone does not meet this bar.
 
-This is the implementation tracker for the Native repository. The launch discussion calls the product Editorial.sh. The app and deployment notes use Editora and editora.sh. Keep the production identity intact until the public host and OAuth configuration are confirmed together.
+This tracker covers the public beta of [Editora](https://editora.sh). The GitHub repository is [mkeresty/editora](https://github.com/mkeresty/editora). The baseline audit and dated pilot notes below describe earlier releases.
 
 ## Release status
 
 **Product decision · 2026-12-31.** AI proofreading is out of scope permanently. Do not configure a model for copyediting or send selections to an AI service. The existing deterministic spelling and punctuation rules are a separate pilot.
 
-[Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from main. Production application changes were verified on [Vercel revision aaf76d1](https://vercel.com/keresty/editora/A2eLjGtBx2hiKQqnE5269ub4wvyR) with migration 0009. The real-time endpoint is `wss://editora-collab.onrender.com`.
+[Editora](https://editora.sh) and the [Render room service](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70) deploy from `main`. The real-time endpoint is `wss://editora-collab.onrender.com`. The current database migration is [0011](drizzle/0011_github_sync.sql).
+
+### Public beta · 2026-12-31
+
+- Revision `ebaf308` passed both GitHub Actions jobs and the production readiness probe. The signed-out demo passed three production browser checks, including typing and exporting at desktop and mobile widths.
+- Verified live multiplayer, password-first linking after mailbox confirmation, Google-first duplicate signup rejection, and automatic GitHub sync in a sandbox repository. A second independent GitHub account has yet to complete the installation flow.
+- The repository rename retained GitHub repository ID `1343037839`, public visibility, history and the default branch. Existing clones can run `git remote set-url origin https://github.com/mkeresty/editora.git`.
 
 ### Follow-up verification · 2026-12-30 EST
 
@@ -40,6 +46,7 @@ The remaining gates are listed below. Historical audit and initial verification 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
 | OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify operational alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
+| GH-P4 | Public installation links and owner isolation passed. | Confirm installation and sync with a second GitHub account on its own test repository. |
 
 
 **Operational limits.** Keep unsaved tabs open. The live session keeps pending changes in memory. Browser recovery is best effort and requires the same account, browser storage and edit access within seven days. Clearing site data or rotating the content key can make drafts unrecoverable. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
@@ -160,7 +167,9 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 - 2026-12-30 — The clean checkout passed all 27 Chromium journeys. Next.js logged two stream cancellations after the final test. A later run passed the HSTS assertion and exposed a premature access check while a modal made the roster inert. The test now waits for the committed removal and a visible roster before requesting another room ticket. All five focused repetitions returned the expected denial.
 - 2026-12-30 — The integrated production build passed all 27 Chromium journeys with no retries or skips, including authenticated storage readiness and the HTTPS header check. The two end-of-run response stream cancellations recurred after the last workspace test. That test now also waits for the reloaded editor to reconnect and show saved text. All three focused runs passed without the cancellations. TypeScript and lint passed again.
 
-## Automatic GitHub folder sync · pilot
+## Automatic GitHub folder sync · historical pilot
+
+The public rollout below supersedes this pilot’s repository restrictions.
 
 - GH-S1 (implemented, migration 0011) requires the directory and publisher pilots. An owner explicitly authorizes one folder. Encrypt the grant, rotate tokens, check scope and ownership on each pass, and erase the grant on stop or disconnect.
 - GH-S2 (implemented, depends on S1) discovers nested Markdown, imports in batches, and commits saved edits and new notes against a pinned branch head. No per-file selection or commit review. Preserve both versions on divergent edits and deletions. Recover a lost commit response without duplicating a note.
@@ -215,16 +224,16 @@ Quoted passages use the document serif and quotation marks without a rule or tin
 | --- | --- | --- |
 | GH-UI | GH-D1, workspace membership | GitHub files and GitHub only use the selected workspace shell, center in its available width and stack on phones. Owners can open the repository, folder and file on GitHub. Links encode the selected ref and path. Linked document metadata stays owner-only. |
 | KEY-1 | GH-UI, editor and tree controls | One registry drives the quick menu, key bindings and shortcut help. Only applicable actions appear. Shortcut codes bypass workspace search. Selection formatting, title focus, comment opening, GitHub navigation and delete confirmation passed in Chromium. |
-| AUTH-2 · open | AUTH-1, Neon provider behavior | Exercise password-first and Google-first with a controlled live inbox. Verify who can still sign in after linking and reset. A local two-ID simulation showed that a verified same-email identity shares the existing profile while its original unverified ID retains access. A new unverified ID is denied. Check provider behavior before changing account access. |
+| AUTH-3 · verified | AUTH-1, Neon provider behavior | The password-first workspace reopened after verification and Google sign-in. Duplicate password registration on a Google account returned 422 and granted no session. See the provider checks below. |
 
 Use Cmd or Ctrl with K to search commands and documents, P to search documents only, and / to browse shortcuts. Cmd or Ctrl with Alt and G opens GitHub files. For a code, open the quick menu, type the colon and both letters, then press Enter. Examples include `:go` for GitHub only, `:gf` for a linked note’s source, `:mi` for mentions and `:vh` for version history. Some commands focus a review or consent control. Approval, destructive confirmations and form completion remain explicit.
 
 Local verification includes the production build, lint, 685 unit and PostgreSQL checks, responsive screenshots and GitHub fixture journeys. The GitHub fixture covers manual publishing, folder sync, conflicts and direct edits without writing to a live repository.
 
-## AUTH-2 · Verified sign-in linking
+## AUTH-3 · Verified sign-in linking
 
 Editora checks verification before sharing a profile between different identities. A verified secondary address cannot claim an unverified primary. When the provider combines a password and OAuth under one ID, Editora checks credential order and whether the password owner had verified before linking. A password-first account without that proof must complete mailbox recovery and sign in again. Existing sign-in sessions older than the password change cannot reopen the combined profile. Standalone accounts can use **Account → Verify email** or the quick menu code `:ve`.
 
 PostgreSQL tests cover both orders, legacy claims, address changes and competing claims. Mixed-provider tests simulate provider records and fresh versus stale sessions. Chromium covered the verification form, incorrect codes and account menu. The production gate requires a real verified password signup followed by Google, plus duplicate password signup rejection on a Google-first account. No password should be added to the existing Google-first account during testing.
 
-AUTH-2 production verification on 2026-12-31. The email-first owner verified by email and added Google. The first callback revealed a managed timestamp returned as a string. Revision 6377dfb compares numeric epoch milliseconds instead. The same session reopened the original workspace with one verified profile and both methods. The Google-first owner retained both memberships after an approved stale identity repair. Duplicate password registration returned 422, displayed guidance and granted no session. No password provider was added. New unverified signups now land on the verification page. A standalone account still has access to its own workspace, while linking requires verification.
+AUTH-3 production verification on 2026-12-31. The email-first owner verified by email and added Google. The first callback revealed a managed timestamp returned as a string. Revision 6377dfb compares numeric epoch milliseconds instead. The same session reopened the original workspace with one verified profile and both methods. The Google-first owner retained both memberships after an approved stale identity repair. Duplicate password registration returned 422, displayed guidance and granted no session. No password provider was added. New unverified signups now land on the verification page. A standalone account still has access to its own workspace, while linking requires verification.
