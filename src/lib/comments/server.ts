@@ -113,7 +113,12 @@ export async function listThreadsForUser(
     const { id, resolved, quote, start, end } = thread;
     let item = threads.get(id);
     if (!item) {
-      item = { id, resolved, anchor: { quote, start, end }, messages: [] };
+      // Empty quotes are forbidden for passage anchors. Reserve an encrypted
+      // empty string and two null positions for a whole-document discussion.
+      const anchor = quote === "" && start === null && end === null
+        ? null
+        : { quote, start, end };
+      item = { id, resolved, anchor, messages: [] };
       if (thread.suggestion !== null) {
         item.suggestion = { replacement: thread.suggestion, decision: thread.decision };
       }
@@ -131,7 +136,7 @@ export async function listThreadsForUser(
 export async function createThreadForUser(
   userId: string,
   documentId: string,
-  anchor: CommentAnchor,
+  anchor: CommentAnchor | null,
   body: string,
   mentionUserId?: string,
 ) {
@@ -165,12 +170,16 @@ export async function createSuggestionForOwner(
 async function createDiscussion(
   userId: string,
   documentId: string,
-  anchor: CommentAnchor,
+  anchor: CommentAnchor | null,
   entry:
     | { kind: "comment"; body: string; mentionUserId?: string }
     | { kind: "suggestion"; replacement: string },
 ) {
-  validateAnchor(anchor);
+  if (anchor !== null) {
+    validateAnchor(anchor);
+  } else if (entry.kind === "suggestion") {
+    throw new CommentInputError("Select a passage to request a copyedit.");
+  }
   await withWriteAccess(
     userId,
     { kind: "document", id: documentId },
@@ -197,9 +206,9 @@ async function createDiscussion(
         .insert(commentThread)
         .values({
           documentId,
-          quote: anchor.quote,
-          start: anchor.start,
-          end: anchor.end,
+          quote: anchor?.quote ?? "",
+          start: anchor?.start ?? null,
+          end: anchor?.end ?? null,
           suggestion: entry.kind === "suggestion" ? entry.replacement : null,
           createdBy: userId,
         })

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
@@ -20,6 +20,72 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("comment threads in PostgreSQL",
     if (!thread) throw new Error("Missing thread");
     return thread;
   }
+
+  it("keeps a whole-document thread attached across edits, replies and resolution", async () => {
+    const documentId = await newDocument();
+    await comments.createThreadForUser(editor, documentId, null, "  Review the draft  ", viewer);
+    const thread = (await comments.listThreadsForUser(viewer, documentId))?.[0];
+    if (!thread) throw new Error("Missing whole-document discussion");
+    expect(thread).toMatchObject({
+      anchor: null,
+      resolved: false,
+      messages: [{ body: "Review the draft", authorName: editor, mentionedName: viewer }],
+    });
+    expect(thread.suggestion).toBeUndefined();
+
+    const raw = await fixture.db.execute(sql`
+      select t.quote, t.start_position, t.end_position, m.body
+      from comment_thread t join comment_message m on m.thread_id = t.id
+      where t.id = ${thread.id}
+    `);
+    expect(raw[0]).toMatchObject({
+      quote: expect.stringMatching(/^ed1:/),
+      start_position: null,
+      end_position: null,
+      body: expect.stringMatching(/^ed1:/),
+    });
+    const inbox = await import("@/lib/notifications/server");
+    expect(await inbox.listMentionsForUser(viewer, fixture.workspaceId)).toMatchObject([
+      { documentId, threadId: thread.id, body: "Review the draft", read: false },
+    ]);
+
+    await fixture.docs.saveDocumentContent({ userId: owner, documentId, contentMd: "a draft" });
+    await comments.replyToThreadForUser(owner, documentId, thread.id, "Ready");
+    await comments.setThreadResolvedForUser(editor, documentId, thread.id, true);
+    await expect(
+      comments.replyToThreadForUser(editor, documentId, thread.id, "Closed"),
+    ).rejects.toThrow(/reopen/i);
+    await comments.setThreadResolvedForUser(owner, documentId, thread.id, false);
+    await comments.createThreadForUser(owner, documentId, anchor, "Passage");
+    expect(await comments.listThreadsForUser(viewer, documentId)).toMatchObject([
+      { anchor: null, resolved: false, messages: [{ body: "Review the draft" }, { body: "Ready" }] },
+      { anchor, messages: [{ body: "Passage" }] },
+    ]);
+  });
+
+  it("only accepts explicit null from authorized writers for whole-document comments", async () => {
+    const documentId = await newDocument();
+    for (const userId of [viewer, outsider]) {
+      await expect(
+        comments.createThreadForUser(userId, documentId, null, "Not allowed"),
+      ).rejects.toThrow(/write access denied/i);
+    }
+    await expect(
+      comments.createThreadForUser(owner, documentId, null, "Invalid mention", outsider),
+    ).rejects.toThrow(/another workspace member/i);
+    await expect(
+      comments.createThreadForUser(editor, documentId, { ...anchor, quote: "" }, "Invalid"),
+    ).rejects.toThrow(/select/i);
+    await expect(
+      // @ts-expect-error Malformed server action input must not become a document comment.
+      comments.createThreadForUser(editor, documentId, undefined, "Missing"),
+    ).rejects.toThrow(/select/i);
+    await expect(
+      // @ts-expect-error Suggestions always require a passage even from an owner.
+      comments.createSuggestionForOwner(owner, documentId, null, "Replacement"),
+    ).rejects.toThrow(/passage/i);
+    expect(await comments.listThreadsForUser(editor, documentId)).toEqual([]);
+  });
 
   it("retains a selected range and fallback quote across reloads", async () => {
     const documentId = await newDocument();

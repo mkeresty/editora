@@ -22,7 +22,8 @@ export type ThreadMessage = {
 
 export type Thread = {
   id: string;
-  anchor: CommentAnchor;
+  /** Null is a whole-document discussion. Only a passage can carry a suggestion. */
+  anchor: CommentAnchor | null;
   resolved: boolean;
   suggestion?: { replacement: string; decision: SuggestionDecision | null };
   messages: ThreadMessage[];

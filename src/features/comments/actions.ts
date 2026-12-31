@@ -52,7 +52,7 @@ export async function listThreadsAction(documentId: string) {
 
 export async function createThreadAction(
   documentId: string,
-  anchor: CommentAnchor,
+  anchor: CommentAnchor | null,
   body: string,
   mentionUserId?: string,
 ) {
