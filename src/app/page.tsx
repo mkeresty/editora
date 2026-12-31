@@ -105,9 +105,17 @@ export default async function LandingPage() {
           id="github"
           className="grid scroll-mt-6 gap-8 py-16 md:grid-cols-2 md:gap-14 md:py-24"
         >
-          <h2 className="max-w-md font-heading text-4xl leading-[1.08] tracking-tight text-balance sm:text-5xl">
-            Where do your files live?
-          </h2>
+          <div className="flex flex-col items-start gap-5">
+            <h2 className="max-w-md font-heading text-4xl leading-[1.08] tracking-tight text-balance sm:text-5xl">
+              Where do your files live?
+            </h2>
+            <a
+              className="text-sm font-medium underline underline-offset-4"
+              href="/demo/github-sync.mp4"
+            >
+              Watch two-way GitHub sync (22 seconds)
+            </a>
+          </div>
           <div className="flex flex-col gap-7 leading-relaxed">
             <div>
               <h3 className="mb-2 font-semibold">Shared workspace</h3>
