@@ -15,13 +15,13 @@ export default async function VerifyEmailPage() {
   });
   if (!session?.user) redirect("/sign-in");
   const profile = await resolveApplicationProfile(session.user);
-  if (profile.ok) redirect("/app");
+  if (profile.ok && session.user.emailVerified) redirect("/app");
 
   return (
     <main className="flex min-h-svh flex-col items-center justify-center p-4">
       <VerifyEmail
         email={session.user.email}
-        conflict={profile.error === "profile_link_conflict"}
+        reason={profile.ok ? "email_verification_required" : profile.error}
       />
     </main>
   );

@@ -220,3 +220,9 @@ Quoted passages use the document serif and quotation marks without a rule or tin
 Use Cmd or Ctrl with K to search commands and documents, P to search documents only, and / to browse shortcuts. Cmd or Ctrl with Alt and G opens GitHub files. For a code, open the quick menu, type the colon and both letters, then press Enter. Examples include `:go` for GitHub only, `:gf` for a linked note’s source, `:mi` for mentions and `:vh` for version history. Some commands focus a review or consent control. Approval, destructive confirmations and form completion remain explicit.
 
 Local verification includes the production build, lint, 685 unit and PostgreSQL checks, responsive screenshots and GitHub fixture journeys. The GitHub fixture covers manual publishing, folder sync, conflicts and direct edits without writing to a live repository.
+
+## AUTH-2 · Verified sign-in linking
+
+Editora checks verification before sharing a profile between different identities. A verified secondary address cannot claim an unverified primary. When the provider combines a password and OAuth under one ID, Editora checks credential order and whether the password owner had verified before linking. A password-first account without that proof must complete mailbox recovery and sign in again. Existing sign-in sessions older than the password change cannot reopen the combined profile. Standalone accounts can use **Account → Verify email** or the quick menu code `:ve`.
+
+PostgreSQL tests cover both orders, legacy claims, address changes and competing claims. Mixed-provider tests simulate provider records and fresh versus stale sessions. Chromium covered the verification form, incorrect codes and account menu. The production gate requires a real verified password signup followed by Google, plus duplicate password signup rejection on a Google-first account. No password should be added to the existing Google-first account during testing.

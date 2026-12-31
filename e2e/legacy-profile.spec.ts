@@ -82,3 +82,30 @@ test("a legacy workspace requires verified email before linking", async ({
     await sql.end();
   }
 });
+
+test("a new password owner can verify before adding a second sign-in", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.E2E_HOSTED_AUTH === "1" ||
+      process.env.E2E_EXTERNAL_SERVER === "1",
+    "Loopback OTP service only",
+  );
+  const email = `legacy-${crypto.randomUUID()}@example.com`;
+  await page.goto("/sign-up");
+  await page.getByLabel("Name").fill("Password Owner");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("supersecret1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.waitForURL(/\/app$/);
+  await page.getByRole("button", { name: /Account: Password Owner/ }).click();
+  await page.getByRole("menuitem", { name: "Verify email" }).click();
+  await page.getByRole("button", { name: "Send verification email" }).click();
+  await page.getByLabel("Verification code").fill("654321");
+  await page.getByRole("button", { name: "Verify code" }).click();
+  await page.waitForURL(/\/app$/);
+  await page.getByRole("button", { name: /Account: Password Owner/ }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Verify email" }),
+  ).toHaveCount(0);
+});

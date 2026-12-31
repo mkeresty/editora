@@ -70,6 +70,7 @@ type Props = {
   workspaceId: string;
   writable: boolean;
   githubEnabled: boolean;
+  emailVerified: boolean;
   onShowHelp: () => void;
   onHome: () => void;
   documents: PaletteDocument[];
@@ -195,6 +196,7 @@ function contextualAction(id: string): Action | undefined {
 }
 
 export function CommandPalette({
+  emailVerified,
   workspaceId,
   writable,
   githubEnabled,
@@ -239,6 +241,7 @@ export function CommandPalette({
     palette: () => open("all"),
     quickOpen: () => open("documents"),
     shortcutsHelp: onShowHelp,
+    verifyEmail: emailVerified ? undefined : () => router.push("/verify-email"),
     home: onHome,
     invite: onInvite,
     signOut: handleSignOut,

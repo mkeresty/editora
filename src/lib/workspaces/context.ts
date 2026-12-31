@@ -33,6 +33,7 @@ export const getWorkspaceContext = cache(async () => {
     user: {
       name: session.user.name,
       email: session.user.email,
+      emailVerified: session.user.emailVerified,
       image: session.user.image ?? null,
     },
     workspaces,

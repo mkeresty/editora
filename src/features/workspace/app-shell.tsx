@@ -78,6 +78,7 @@ type WorkspaceSummary = {
 type ShellUser = {
   name: string;
   email: string;
+  emailVerified: boolean;
   image: string | null;
 };
 
@@ -210,6 +211,7 @@ export function AppShell({
         {focused ? <ExitFocusButton /> : null}
       </SidebarInset>
       <CommandPalette
+        emailVerified={user.emailVerified}
         githubEnabled={githubEnabled}
         onShowHelp={() => setHelpOpen(true)}
         documents={documents}
@@ -448,6 +450,11 @@ function UserMenu({ user }: { user: ShellUser }) {
       <DropdownMenuContent align="start" side="top" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
+          {!user.emailVerified && (
+            <DropdownMenuItem render={<a href="/verify-email" />}>
+              Verify email
+            </DropdownMenuItem>
+          )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

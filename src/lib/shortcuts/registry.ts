@@ -179,6 +179,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     keys: { mod: true, shift: true, key: "z" },
     displayOnly: true,
   },
+  command("General", "verifyEmail", "Verify email", ":ve"),
   command("Workspace", "home", "Workspace home", ":wh"),
   command("Workspace", "switchWorkspace", "Switch workspace", ":ws"),
   command(
