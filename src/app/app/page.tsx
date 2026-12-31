@@ -1,6 +1,5 @@
 import { ClockIcon, FileTextIcon } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
 import {
   Empty,
@@ -9,19 +8,27 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { getAuth } from "@/lib/auth/server";
-import { getApplicationUserId } from "@/lib/auth/profile";
-import { listRecentDocuments } from "@/lib/documents/server";
+import { AppShell } from "@/features/workspace/app-shell";
+import { getWorkspaceShell } from "@/lib/workspaces/context";
+import { canEdit } from "@/lib/workspaces/access";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppHomePage() {
-  const { data: session } = await getAuth().getSession();
-  if (!session?.user) redirect("/sign-in");
+  const shell = await getWorkspaceShell();
+  return (
+    <AppShell key={shell.activeWorkspace.id} {...shell}>
+      <RecentDocuments {...shell} />
+    </AppShell>
+  );
+}
 
-  const userId = await getApplicationUserId(session.user);
-  const recent = await listRecentDocuments(userId);
-
+function RecentDocuments({
+  documents,
+  activeWorkspace,
+}: Awaited<ReturnType<typeof getWorkspaceShell>>) {
+  // The tree is already ordered by most recent change in this workspace.
+  const recent = documents.slice(0, 5);
   if (recent.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
@@ -32,8 +39,9 @@ export default async function AppHomePage() {
             </EmptyMedia>
             <EmptyTitle>Your workspace is ready</EmptyTitle>
             <EmptyDescription>
-              Create your first document from the sidebar — then edit it here,
-              together with your team.
+              {canEdit(activeWorkspace.role)
+                ? "Create your first document from the sidebar to start writing together."
+                : "Documents will appear here when your team adds them."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

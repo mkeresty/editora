@@ -33,11 +33,20 @@ import { formatShortcut } from "@/lib/shortcuts/registry";
 export type PaletteDocument = { id: string; title: string };
 
 type Props = {
+  workspaceId: string;
+  writable: boolean;
+  onHome: () => void;
   documents: PaletteDocument[];
   onInvite?: () => void;
 };
 
-export function CommandPalette({ documents, onInvite }: Props) {
+export function CommandPalette({
+  workspaceId,
+  writable,
+  documents,
+  onInvite,
+  onHome,
+}: Props) {
   const router = useRouter();
   const { setTheme } = useTheme();
   const { toggleSidebar } = useSidebar();
@@ -45,7 +54,7 @@ export function CommandPalette({ documents, onInvite }: Props) {
   const { isOpen, mode, setOpen } = useCommandPalette();
 
   async function handleNewDocument(folderId: string | null = null) {
-    const result = await createDocumentAction(folderId);
+    const result = await createDocumentAction(workspaceId, folderId);
     if (!result.ok) {
       toast.error(result.error);
       return;
@@ -91,7 +100,7 @@ export function CommandPalette({ documents, onInvite }: Props) {
             {documents.map((doc) => (
               <CommandItem
                 key={doc.id}
-                value={`document ${doc.title}`}
+                value={`document ${doc.title} ${doc.id}`}
                 onSelect={() => {
                   setOpen(false);
                   router.push(`/app/doc/${doc.id}`);
@@ -108,32 +117,35 @@ export function CommandPalette({ documents, onInvite }: Props) {
           <>
             {documents.length > 0 ? <CommandSeparator /> : null}
 
-            <CommandGroup heading="Create">
-              <CommandItem onSelect={() => void handleNewDocument(null)}>
-                <PlusIcon />
-                New document
-                <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                  {formatShortcut("newDocument")}
-                </span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  window.dispatchEvent(
-                    new CustomEvent("editora:new-collection"),
-                  );
-                  setOpen(false);
-                }}
-              >
-                <FolderPlusIcon />
-                New collection
-                <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                  {formatShortcut("newCollection")}
-                </span>
-              </CommandItem>
-            </CommandGroup>
+            {writable ? (
+              <>
+                <CommandGroup heading="Create">
+                  <CommandItem onSelect={() => void handleNewDocument(null)}>
+                    <PlusIcon />
+                    New document
+                    <span className="text-xs tracking-widest text-muted-foreground ml-auto">
+                      {formatShortcut("newDocument")}
+                    </span>
+                  </CommandItem>
+                  <CommandItem
+                    onSelect={() => {
+                      window.dispatchEvent(
+                        new CustomEvent("editora:new-collection"),
+                      );
+                      setOpen(false);
+                    }}
+                  >
+                    <FolderPlusIcon />
+                    New collection
+                    <span className="text-xs tracking-widest text-muted-foreground ml-auto">
+                      {formatShortcut("newCollection")}
+                    </span>
+                  </CommandItem>
+                </CommandGroup>
 
-            <CommandSeparator />
-
+                <CommandSeparator />
+              </>
+            ) : null}
             <CommandGroup heading="Workspace">
               {onInvite ? (
                 <CommandItem
@@ -149,7 +161,7 @@ export function CommandPalette({ documents, onInvite }: Props) {
               <CommandItem
                 onSelect={() => {
                   setOpen(false);
-                  router.push("/app");
+                  onHome();
                 }}
               >
                 <HomeIcon />

@@ -50,6 +50,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -147,9 +148,15 @@ const SUB_ACTION = [
 ].join(" ");
 
 export function DocumentTree({
+  workspaceId,
+  writable,
   folders,
   documents,
+  onHome,
 }: {
+  workspaceId: string;
+  writable: boolean;
+  onHome: () => void;
   folders: TreeFolder[];
   documents: TreeDocument[];
 }) {
@@ -163,19 +170,20 @@ export function DocumentTree({
 
   // The command palette and ⌘⌥C open this dialog from anywhere in the shell.
   useEffect(() => {
+    if (!writable) return;
     function onNewCollection() {
       setFolderDialogFor("new");
     }
     window.addEventListener("editora:new-collection", onNewCollection);
     return () =>
       window.removeEventListener("editora:new-collection", onNewCollection);
-  }, []);
+  }, [writable]);
 
   const rootDocuments = documents.filter((doc) => doc.folderId === null);
 
-  function handleNewDocument() {
+  function handleNewDocument(folderId: string | null = null) {
     void runTreeAction(
-      createDocumentAction(null).then((result) => {
+      createDocumentAction(workspaceId, folderId).then((result) => {
         if (result.ok) router.push(`/app/doc/${result.documentId}`);
         return result;
       }),
@@ -191,28 +199,30 @@ export function DocumentTree({
         <span className="text-[10px] leading-[1.35] font-normal tracking-[0.12em] text-sidebar-foreground/60 uppercase">
           Collections
         </span>
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/section:opacity-100 focus-within:opacity-100">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="New document"
-            title="New document"
-            className="-my-[5px] shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            onClick={handleNewDocument}
-          >
-            <PlusIcon />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="New collection"
-            title="New collection"
-            className="-my-[5px] shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            onClick={() => setFolderDialogFor("new")}
-          >
-            <FolderPlusIcon />
-          </Button>
-        </div>
+        {writable ? (
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/section:opacity-100 focus-within:opacity-100">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="New document"
+              title="New document"
+              className="-my-[5px] shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              onClick={() => handleNewDocument()}
+            >
+              <PlusIcon />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="New collection"
+              title="New collection"
+              className="-my-[5px] shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              onClick={() => setFolderDialogFor("new")}
+            >
+              <FolderPlusIcon />
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <SidebarMenu className="gap-0">
@@ -220,6 +230,11 @@ export function DocumentTree({
           <FolderNode
             key={folder.id}
             folder={folder}
+            folders={folders}
+            onHome={onHome}
+            onNewDocument={
+              writable ? () => handleNewDocument(folder.id) : undefined
+            }
             index={index}
             documents={documents.filter((doc) => doc.folderId === folder.id)}
             activePath={pathname}
@@ -233,13 +248,19 @@ export function DocumentTree({
             document={doc}
             folders={folders}
             active={pathname === `/app/doc/${doc.id}`}
+            writable={writable}
+            onHome={onHome}
           />
         ))}
         {folders.length === 0 && documents.length === 0 ? (
           <li className="px-[9px] py-6 text-xs leading-relaxed text-sidebar-foreground/45 group-data-[collapsible=icon]:hidden">
             No documents yet.
-            <br />
-            Use + above to create one.
+            {writable ? (
+              <>
+                <br />
+                Use + above to create one.
+              </>
+            ) : null}
           </li>
         ) : null}
       </SidebarMenu>
@@ -266,7 +287,7 @@ export function DocumentTree({
         onOpenChange={(open) => !open && setFolderDialogFor(null)}
         onSubmit={async (name) => {
           if (folderDialogFor === "new") {
-            return createFolderAction(name);
+            return createFolderAction(workspaceId, name);
           }
           if (folderDialogFor) {
             return renameFolderAction(folderDialogFor.id, name);
@@ -313,6 +334,9 @@ export function DocumentTree({
 
 function FolderNode({
   folder,
+  folders,
+  onHome,
+  onNewDocument,
   index,
   documents,
   activePath,
@@ -320,13 +344,15 @@ function FolderNode({
   onDelete,
 }: {
   folder: TreeFolder;
+  folders: TreeFolder[];
+  onHome: () => void;
+  onNewDocument?: () => void;
   index: number;
   documents: TreeDocument[];
   activePath: string;
   onRename: () => void;
   onDelete: () => void;
 }) {
-  const router = useRouter();
   const hasActiveDoc = documents.some(
     (doc) => activePath === `/app/doc/${doc.id}`,
   );
@@ -350,50 +376,48 @@ function FolderNode({
           <CollectionGlyph index={index} />
           <span className="truncate">{folder.name}</span>
         </CollapsibleTrigger>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuAction
-                aria-label={`Actions for ${folder.name}`}
-                className={NAV_ACTION}
-              />
-            }
-          >
-            <MoreHorizontalIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="right" className="w-40">
-            <DropdownMenuItem onClick={onRename}>
-              <PencilIcon />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2Icon />
-              Delete collection
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {/* The "+" is the collection's own action, so it stays visible while the
+        {onNewDocument ? (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <SidebarMenuAction
+                    aria-label={`Actions for ${folder.name}`}
+                    className={NAV_ACTION}
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="right" className="w-40">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={onRename}>
+                    <PencilIcon />
+                    Rename
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                    <Trash2Icon />
+                    Delete collection
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {/* The "+" is the collection's own action, so it stays visible while the
           collection is the active one and fades in on hover otherwise. */}
-        <SidebarMenuAction
-          aria-label={`New document in ${folder.name}`}
-          title={`New document in ${folder.name}`}
-          className={cn(
-            NAV_ACTION,
-            "right-[5px] text-sidebar-primary hover:bg-sidebar-accent hover:text-sidebar-primary [&>svg]:size-[15px] [&>svg]:stroke-[1.75]",
-            hasActiveDoc && "opacity-100",
-          )}
-          onClick={() =>
-            void runTreeAction(
-              createDocumentAction(folder.id).then((result) => {
-                if (result.ok) router.push(`/app/doc/${result.documentId}`);
-                return result;
-              }),
-              router,
-            )
-          }
-        >
-          <PlusIcon />
-        </SidebarMenuAction>
+            <SidebarMenuAction
+              aria-label={`New document in ${folder.name}`}
+              title={`New document in ${folder.name}`}
+              className={cn(
+                NAV_ACTION,
+                "right-[5px] text-sidebar-primary hover:bg-sidebar-accent hover:text-sidebar-primary [&>svg]:size-[15px] [&>svg]:stroke-[1.75]",
+                hasActiveDoc && "opacity-100",
+              )}
+              onClick={onNewDocument}
+            >
+              <PlusIcon />
+            </SidebarMenuAction>
+          </>
+        ) : null}
       </div>
       <CollapsibleContent>
         <SidebarMenuSub
@@ -421,11 +445,14 @@ function FolderNode({
                     className="pointer-events-none absolute top-1/2 right-[9px] size-[7px] -translate-y-1/2 rounded-full bg-sidebar-marker transition-opacity duration-150 group-focus-within/menu-sub-item:opacity-0 group-hover/menu-sub-item:opacity-0"
                   />
                 ) : null}
-                <DocumentActionsMenu
-                  document={doc}
-                  folders={[folder]}
-                  className={SUB_ACTION}
-                />
+                {onNewDocument ? (
+                  <DocumentActionsMenu
+                    document={doc}
+                    folders={folders}
+                    onHome={onHome}
+                    className={SUB_ACTION}
+                  />
+                ) : null}
               </SidebarMenuSubItem>
             );
           })}
@@ -439,10 +466,14 @@ function DocumentNode({
   document,
   folders,
   active,
+  writable,
+  onHome,
 }: {
   document: TreeDocument;
   folders: TreeFolder[];
   active: boolean;
+  writable: boolean;
+  onHome: () => void;
 }) {
   return (
     <SidebarMenuItem className="group/row">
@@ -461,11 +492,14 @@ function DocumentNode({
           className="pointer-events-none absolute top-1/2 right-[13px] size-[7px] -translate-y-1/2 rounded-full bg-sidebar-marker transition-opacity duration-150 group-focus-within/row:opacity-0 group-hover/row:opacity-0"
         />
       ) : null}
-      <DocumentActionsMenu
-        document={document}
-        folders={folders}
-        className={cn(NAV_ACTION, "right-[5px]")}
-      />
+      {writable ? (
+        <DocumentActionsMenu
+          document={document}
+          folders={folders}
+          onHome={onHome}
+          className={cn(NAV_ACTION, "right-[5px]")}
+        />
+      ) : null}
     </SidebarMenuItem>
   );
 }
@@ -473,8 +507,10 @@ function DocumentNode({
 function DocumentActionsMenu({
   document,
   folders,
+  onHome,
   className,
 }: {
+  onHome: () => void;
   document: TreeDocument;
   folders: TreeFolder[];
   className?: string;
@@ -495,66 +531,71 @@ function DocumentActionsMenu({
         <MoreHorizontalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="right" className="w-44">
-        <DropdownMenuItem
-          onClick={() =>
-            void runTreeAction(duplicateDocumentAction(document.id), router)
-          }
-        >
-          <CopyIcon />
-          Duplicate
-        </DropdownMenuItem>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <FolderIcon />
-            Move to collection
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-44">
-            <DropdownMenuItem
-              onClick={() =>
-                void runTreeAction(
-                  moveDocumentAction(document.id, null),
-                  router,
-                )
-              }
-            >
-              Workspace root
-            </DropdownMenuItem>
-            {folders.map((folder) => (
-              <DropdownMenuItem
-                key={folder.id}
-                onClick={() =>
-                  void runTreeAction(
-                    moveDocumentAction(document.id, folder.id),
-                    router,
-                  )
+        <DropdownMenuGroup>
+          <DropdownMenuItem
+            onClick={() =>
+              void runTreeAction(duplicateDocumentAction(document.id), router)
+            }
+          >
+            <CopyIcon />
+            Duplicate
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FolderIcon />
+              Move to collection
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-44">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  onClick={() =>
+                    void runTreeAction(
+                      moveDocumentAction(document.id, null),
+                      router,
+                    )
+                  }
+                >
+                  Workspace root
+                </DropdownMenuItem>
+                {folders.map((folder) => (
+                  <DropdownMenuItem
+                    key={folder.id}
+                    onClick={() =>
+                      void runTreeAction(
+                        moveDocumentAction(document.id, folder.id),
+                        router,
+                      )
+                    }
+                  >
+                    {folder.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() =>
+              void (async () => {
+                const result = await deleteDocumentAction(document.id);
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
                 }
-              >
-                {folder.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onClick={() =>
-            void (async () => {
-              const result = await deleteDocumentAction(document.id);
-              if (!result.ok) {
-                toast.error(result.error);
-                return;
-              }
-              // Leave the deleted document's page if we were on it.
-              if (pathname === `/app/doc/${document.id}`) {
-                router.push("/app");
-              }
-              router.refresh();
-            })()
-          }
-        >
-          <Trash2Icon />
-          Delete document
-        </DropdownMenuItem>
+                // Leave the deleted document's page if we were on it.
+                if (pathname === `/app/doc/${document.id}`) {
+                  onHome();
+                } else {
+                  router.refresh();
+                }
+              })()
+            }
+          >
+            <Trash2Icon />
+            Delete document
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

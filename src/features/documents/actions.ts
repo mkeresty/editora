@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 
 import { getAuth } from "@/lib/auth/server";
 import { getApplicationUserId } from "@/lib/auth/profile";
-import { getPrimaryWorkspaceId } from "@/lib/documents/server";
 import {
   createDocument,
   createFolder,
@@ -31,12 +30,11 @@ function revalidateApp() {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 export async function createDocumentAction(
+  workspaceId: string,
   folderId: string | null = null,
 ): Promise<{ ok: true; documentId: string } | { ok: false; error: string }> {
   try {
     const userId = await requireUserId();
-    const workspaceId = await getPrimaryWorkspaceId(userId);
-    if (!workspaceId) return { ok: false, error: "No workspace found" };
 
     const created = await createDocument({ userId, workspaceId, folderId });
     revalidateApp();
@@ -47,11 +45,9 @@ export async function createDocumentAction(
   }
 }
 
-export async function createFolderAction(name: string): Promise<ActionResult> {
+export async function createFolderAction(workspaceId: string, name: string): Promise<ActionResult> {
   try {
     const userId = await requireUserId();
-    const workspaceId = await getPrimaryWorkspaceId(userId);
-    if (!workspaceId) return { ok: false, error: "No workspace found" };
     await createFolder({ userId, workspaceId, name });
     revalidateApp();
     return { ok: true };

@@ -1,6 +1,11 @@
 "use client";
 
-import { ChevronsUpDownIcon, LogOutIcon, SearchIcon, UserPlusIcon } from "lucide-react";
+import {
+  ChevronsUpDownIcon,
+  LogOutIcon,
+  SearchIcon,
+  UserPlusIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -13,6 +18,9 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import type { WorkspaceRole } from "@/db/schema";
+import { canEdit } from "@/lib/workspaces/access";
+import { switchWorkspaceAction } from "@/features/workspace/selection-actions";
 import { authClient } from "@/lib/auth/client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -63,7 +71,7 @@ type WorkspaceSummary = {
   id: string;
   name: string;
   slug: string;
-  role: "owner" | "member";
+  role: WorkspaceRole;
 };
 
 type ShellUser = {
@@ -72,23 +80,23 @@ type ShellUser = {
   image: string | null;
 };
 
-export function AppShell(props: {
-  user: ShellUser;
-  workspaces: WorkspaceSummary[];
-  folders: TreeFolder[];
-  documents: TreeDocument[];
-  children: React.ReactNode;
-}) {
+export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <FocusModeProvider>
       <CommandPaletteProvider>
-        <ShellInner {...props} />
+        <SidebarProvider
+          style={{ "--sidebar-width": "14.75rem" } as React.CSSProperties}
+        >
+          <FocusModeSidebarSync />
+          {children}
+        </SidebarProvider>
       </CommandPaletteProvider>
     </FocusModeProvider>
   );
 }
 
-function ShellInner({
+export function AppShell({
+  activeWorkspace,
   user,
   workspaces,
   folders,
@@ -96,6 +104,7 @@ function ShellInner({
   children,
 }: {
   user: ShellUser;
+  activeWorkspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   folders: TreeFolder[];
   documents: TreeDocument[];
@@ -104,23 +113,43 @@ function ShellInner({
   const { focused } = useFocusMode();
   const [helpOpen, setHelpOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const activeWorkspace = workspaces[0];
+  const [switching, startSwitch] = useTransition();
+  const writable = canEdit(activeWorkspace.role);
+  const onInvite =
+    activeWorkspace.role === "owner" ? () => setInviteOpen(true) : undefined;
+
+  function selectWorkspace(id: string) {
+    startSwitch(async () => {
+      const result = await switchWorkspaceAction(id);
+      toast.error(result.error);
+    });
+  }
 
   return (
-    <SidebarProvider
-      style={{ "--sidebar-width": "14.75rem" } as React.CSSProperties}
-    >
-      <AppShortcuts onShowHelp={() => setHelpOpen(true)} />
-      <FocusModeSidebarSync />
+    <>
+      <AppShortcuts
+        onShowHelp={() => setHelpOpen(true)}
+        workspaceId={activeWorkspace.id}
+        writable={writable}
+      />
       <Sidebar collapsible="icon">
         <SidebarHeader className="px-[14px] pt-5 pb-0 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
           <WorkspaceSwitcher
+            activeWorkspace={activeWorkspace}
             workspaces={workspaces}
-            onInvite={() => setInviteOpen(true)}
+            onInvite={onInvite}
+            onSelect={selectWorkspace}
+            switching={switching}
           />
         </SidebarHeader>
         <SidebarContent>
-          <DocumentTree folders={folders} documents={documents} />
+          <DocumentTree
+            workspaceId={activeWorkspace.id}
+            writable={writable}
+            folders={folders}
+            documents={documents}
+            onHome={() => selectWorkspace(activeWorkspace.id)}
+          />
         </SidebarContent>
         {/* Anchored to the bottom of the sidebar — the quick-menu hint sits
             just above the rule, the profile below it. The navigation keeps
@@ -157,10 +186,13 @@ function ShellInner({
       </SidebarInset>
       <CommandPalette
         documents={documents}
-        onInvite={activeWorkspace ? () => setInviteOpen(true) : undefined}
+        workspaceId={activeWorkspace.id}
+        writable={writable}
+        onHome={() => selectWorkspace(activeWorkspace.id)}
+        onInvite={onInvite}
       />
       <ShortcutsHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
-      {activeWorkspace ? (
+      {onInvite ? (
         <InviteDialog
           workspaceId={activeWorkspace.id}
           workspaceName={activeWorkspace.name}
@@ -168,7 +200,7 @@ function ShellInner({
           onOpenChange={setInviteOpen}
         />
       ) : null}
-    </SidebarProvider>
+    </>
   );
 }
 
@@ -204,7 +236,15 @@ function QuickMenuHint() {
 }
 
 /** Registry-driven global shortcuts (see src/lib/shortcuts/registry.ts). */
-function AppShortcuts({ onShowHelp }: { onShowHelp: () => void }) {
+function AppShortcuts({
+  onShowHelp,
+  workspaceId,
+  writable,
+}: {
+  onShowHelp: () => void;
+  workspaceId: string;
+  writable: boolean;
+}) {
   const { open } = useCommandPalette();
   const { toggle: toggleFocusMode } = useFocusMode();
   const { toggleSidebar } = useSidebar();
@@ -217,19 +257,23 @@ function AppShortcuts({ onShowHelp }: { onShowHelp: () => void }) {
       shortcutsHelp: onShowHelp,
       toggleSidebar,
       focusMode: toggleFocusMode,
-      newDocument: () => {
-        void (async () => {
-          const result = await createDocumentAction(null);
-          if (!result.ok) {
-            toast.error(result.error);
-            return;
+      ...(writable
+        ? {
+            newDocument: () => {
+              void (async () => {
+                const result = await createDocumentAction(workspaceId);
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
+                }
+                router.push(`/app/doc/${result.documentId}`);
+                router.refresh();
+              })();
+            },
+            newCollection: () =>
+              window.dispatchEvent(new CustomEvent("editora:new-collection")),
           }
-          router.push(`/app/doc/${result.documentId}`);
-          router.refresh();
-        })();
-      },
-      newCollection: () =>
-        window.dispatchEvent(new CustomEvent("editora:new-collection")),
+        : {}),
       signOut: () => {
         void (async () => {
           const { error } = await authClient.signOut();
@@ -242,7 +286,15 @@ function AppShortcuts({ onShowHelp }: { onShowHelp: () => void }) {
         })();
       },
     }),
-    [open, onShowHelp, toggleFocusMode, toggleSidebar, router],
+    [
+      open,
+      onShowHelp,
+      toggleFocusMode,
+      toggleSidebar,
+      router,
+      workspaceId,
+      writable,
+    ],
   );
 
   useGlobalShortcuts(handlers);
@@ -290,14 +342,18 @@ function ExitFocusButton() {
 }
 
 function WorkspaceSwitcher({
+  activeWorkspace,
   workspaces,
   onInvite,
+  onSelect,
+  switching,
 }: {
+  activeWorkspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
-  onInvite: () => void;
+  onInvite?: () => void;
+  onSelect: (id: string) => void;
+  switching: boolean;
 }) {
-  const activeWorkspace = workspaces[0];
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -305,15 +361,16 @@ function WorkspaceSwitcher({
           <SidebarMenuButton
             size="lg"
             aria-label="Switch workspace"
+            disabled={switching}
             className="h-auto gap-2.5 rounded-lg px-[7px] py-[3px] text-[15px] font-bold hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!"
           />
         }
       >
         <span className="flex aspect-square size-7 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary font-heading text-[18px] font-semibold text-sidebar-primary-foreground group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-lg group-data-[collapsible=icon]:text-lg">
-          {activeWorkspace ? initials(activeWorkspace.name).charAt(0) : "—"}
+          {switching ? <Spinner /> : initials(activeWorkspace.name).charAt(0)}
         </span>
         <span className="truncate leading-[1.35] font-bold text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-          {activeWorkspace?.name ?? "Workspace"}
+          {activeWorkspace.name}
         </span>
         <ChevronsUpDownIcon className="ml-auto size-3.5 opacity-0 transition-opacity duration-150 group-hover/menu-button:opacity-50 group-data-[collapsible=icon]:hidden" />
       </DropdownMenuTrigger>
@@ -322,23 +379,28 @@ function WorkspaceSwitcher({
           <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
           <DropdownMenuSeparator />
           {workspaces.map((workspace) => (
-            <DropdownMenuItem key={workspace.id}>
+            <DropdownMenuItem
+              key={workspace.id}
+              onClick={() => onSelect(workspace.id)}
+            >
               <span className="truncate">{workspace.name}</span>
+              {workspace.role === "viewer" ? (
+                <span className="text-xs text-muted-foreground">View only</span>
+              ) : null}
               {workspace.id === activeWorkspace.id ? (
                 <DropdownMenuShortcut>Current</DropdownMenuShortcut>
               ) : null}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
-        {activeWorkspace ? (
-          <>
+        {onInvite ? (
+          <DropdownMenuGroup>
             <DropdownMenuSeparator />
-            {/* Base UI Menu items take onClick (not Radix's onSelect). */}
             <DropdownMenuItem onClick={onInvite}>
               <UserPlusIcon />
               Invite people
             </DropdownMenuItem>
-          </>
+          </DropdownMenuGroup>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -428,7 +490,9 @@ function UserMenu({ user }: { user: ShellUser }) {
         >
           <LogOutIcon />
           Sign out
-          <DropdownMenuShortcut>{formatShortcut("signOut")}</DropdownMenuShortcut>
+          <DropdownMenuShortcut>
+            {formatShortcut("signOut")}
+          </DropdownMenuShortcut>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
