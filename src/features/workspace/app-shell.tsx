@@ -7,7 +7,6 @@ import {
   SearchIcon,
   UserPlusIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -412,7 +411,7 @@ function WorkspaceSwitcher({
             <ImportMarkdown workspaceId={activeWorkspace.id} />
             {githubEnabled ? (
               <DropdownMenuItem
-                render={<Link href={`/app/github?workspaceId=${activeWorkspace.id}`} />}
+                render={<a href={`/app/github?workspaceId=${activeWorkspace.id}`} />}
               >
                 <GitBranchIcon />
                 Import from GitHub

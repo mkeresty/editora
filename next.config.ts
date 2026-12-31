@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
     return [
       "/app/:path*",
       "/join/:path*",
-      "/join/:path*",
       "/api/:path*",
       "/auth/:path*",
       "/sign-in",

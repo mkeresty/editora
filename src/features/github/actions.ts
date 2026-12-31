@@ -30,18 +30,20 @@ export async function importGithubAction(
   form: FormData,
 ): Promise<ImportState> {
   const { userId } = await getWorkspaceContext();
-  if (!(await canImportRepository(userId, workspaceId))) {
-    return { error: "Only the workspace owner can import a repository file." };
-  }
-  const token = await getGithubToken(userId, workspaceId);
-  if (!token)
-    return { error: "GitHub access expired. Reload and reconnect GitHub." };
-  const value = (name: string) => {
-    const item = form.get(name);
-    return typeof item === "string" ? item.trim() : "";
-  };
   let documentId: string;
   try {
+    if (!(await canImportRepository(userId, workspaceId))) {
+      return {
+        error: "Only the workspace owner can import a repository file.",
+      };
+    }
+    const token = await getGithubToken(userId, workspaceId);
+    if (!token)
+      return { error: "GitHub access expired. Reload and reconnect GitHub." };
+    const value = (name: string) => {
+      const item = form.get(name);
+      return typeof item === "string" ? item.trim() : "";
+    };
     const file = await readGithubMarkdown(token, {
       repository: value("repository"),
       path: value("path"),

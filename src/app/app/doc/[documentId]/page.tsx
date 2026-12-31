@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { DocumentEditor } from "@/features/editor/document-editor";
+import { BrowserEditor } from "@/features/editor/browser-editor";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { getDocumentForUser } from "@/lib/documents/server";
 
@@ -23,7 +23,7 @@ export default async function DocumentPage({ params }: PageProps) {
   if (!doc) notFound();
 
   return (
-    <DocumentEditor
+    <BrowserEditor
       user={{ id: userId, name: user.name }}
       document={{
         id: doc.id,

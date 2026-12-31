@@ -95,5 +95,14 @@ jobs:
       - name: Run database integration tests
         run: bun run test
 
+      - name: Build the browser test target
+        run: bun run build
+        env:
+          NEXT_PUBLIC_COLLAB_HOST: 127.0.0.1:1999
+          NEON_AUTH_BASE_URL: http://127.0.0.1:3198/auth
+          NEON_AUTH_COOKIE_SECRET: ci-placeholder-secret-not-used-at-build-time
+
       - name: Run multiplayer and editor journeys
-        run: bun run test:e2e
+        run: bun run test:e2e --workers=1
+        env:
+          E2E_PRODUCTION: "1"

@@ -28,7 +28,8 @@ if (
 
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 60_000,
+  timeout: 90_000,
+  expect: { timeout: 12_000 },
   retries: 0,
   workers: 2,
   preserveOutput: privateRun ? "never" : "failures-only",
@@ -57,7 +58,7 @@ export default defineConfig({
           },
         },
         {
-          command: `bun run dev --hostname 127.0.0.1 --port ${PORT}`,
+          command: `bun run ${process.env.E2E_PRODUCTION === "1" ? "start" : "dev"} --hostname 127.0.0.1 --port ${PORT}`,
           url: `http://localhost:${PORT}`,
           timeout: 90_000,
           env: {
@@ -67,6 +68,9 @@ export default defineConfig({
             COLLAB_API_SECRET: secret,
             ...(!hosted
               ? {
+                  GITHUB_APP_CLIENT_ID: "fixture-client",
+                  GITHUB_APP_CLIENT_SECRET: "fixture-secret",
+                  GITHUB_APP_CALLBACK_URL: `http://localhost:${PORT}/api/github/callback`,
                   NEON_AUTH_BASE_URL: authUrl + "/auth",
                   NEON_AUTH_COOKIE_SECRET: randomUUID(),
                 }

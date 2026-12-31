@@ -55,7 +55,13 @@ export async function getWorkspaceShell(documentId?: string) {
   );
   if (!activeWorkspace) notFound();
   const tree = await listWorkspaceTree(userId, activeWorkspace.id);
-  return { user, workspaces, activeWorkspace, ...tree, githubEnabled: activeWorkspace.role === "owner" && githubConfigured() };
+  return {
+    user,
+    workspaces,
+    activeWorkspace,
+    ...tree,
+    githubEnabled: activeWorkspace.role === "owner" && githubConfigured(),
+  };
 }
 
 /** Only called by actions after confirming membership or redeeming an invite. */
