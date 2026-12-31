@@ -1,10 +1,11 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 import { db } from "@/db";
 import type * as schema from "@/db/schema";
 import { workspace, workspaceInvite, workspaceMember } from "@/db/schema";
 import { slugify } from "@/lib/utils/slugify";
+import { isInviteRole, isUuid, type InviteRole } from "@/lib/workspaces/access";
 
 type Database = PostgresJsDatabase<typeof schema>;
 
@@ -36,8 +37,7 @@ export async function createDefaultWorkspace(
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const base = slugify(baseName);
-      const slug =
-        attempt === 0 ? base : `${base}-${crypto.randomUUID().slice(0, 6)}`;
+      const slug = attempt === 0 ? base : `${base}-${crypto.randomUUID().slice(0, 6)}`;
 
       const [created] = await tx
         .insert(workspace)
@@ -76,19 +76,6 @@ export async function getUserWorkspaces(userId: string) {
 /* Invites                                                               */
 /* --------------------------------------------------------------------- */
 
-function requireMembershipId(userId: string, workspaceId: string) {
-  return db
-    .select({ id: workspaceMember.id })
-    .from(workspaceMember)
-    .where(
-      and(
-        eq(workspaceMember.userId, userId),
-        eq(workspaceMember.workspaceId, workspaceId),
-      ),
-    )
-    .limit(1);
-}
-
 /** 128 bits of entropy, URL-safe — the only secret gating workspace access. */
 function generateInviteToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -97,105 +84,117 @@ function generateInviteToken(): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-/**
- * Returns the workspace's active invite token, creating one if none exists.
- * Any workspace member may share the link; regenerating is the revoke path.
+/** Serialize per workspace, including the first request when no invite exists.
+ * A no-key lock permits the FK check when another user joins concurrently.
  */
+async function manageInvite(
+  userId: string,
+  workspaceId: string,
+  role: InviteRole,
+  rotate: boolean,
+) {
+  if (!isUuid(workspaceId) || !isInviteRole(role)) return null;
+  return db.transaction(async (tx) => {
+    const [owner] = await tx
+      .select({ id: workspace.id })
+      .from(workspace)
+      .innerJoin(workspaceMember, eq(workspaceMember.workspaceId, workspace.id))
+      .where(
+        and(
+          eq(workspace.id, workspaceId),
+          eq(workspaceMember.userId, userId),
+          eq(workspaceMember.role, "owner"),
+        ),
+      )
+      .for("no key update");
+    if (!owner) return null;
+
+    const scope = and(
+      eq(workspaceInvite.workspaceId, workspaceId),
+      eq(workspaceInvite.role, role),
+    );
+    if (rotate) {
+      // Include any duplicate tokens issued concurrently by older versions.
+      await tx.delete(workspaceInvite).where(scope);
+    } else {
+      const [existing] = await tx
+        .select({ token: workspaceInvite.token })
+        .from(workspaceInvite)
+        .where(scope)
+        .orderBy(desc(workspaceInvite.createdAt), desc(workspaceInvite.id))
+        .limit(1);
+      if (existing) return existing;
+    }
+
+    const [created] = await tx
+      .insert(workspaceInvite)
+      .values({ workspaceId, role, token: generateInviteToken(), createdBy: userId })
+      .returning({ token: workspaceInvite.token });
+    return created;
+  });
+}
+
 export async function getOrCreateWorkspaceInvite(
   userId: string,
   workspaceId: string,
-): Promise<{ token: string } | null> {
-  const [member] = await requireMembershipId(userId, workspaceId);
-  if (!member) return null;
-
-  const [existing] = await db
-    .select({ token: workspaceInvite.token })
-    .from(workspaceInvite)
-    .where(eq(workspaceInvite.workspaceId, workspaceId))
-    .limit(1);
-  if (existing) return existing;
-
-  const [created] = await db
-    .insert(workspaceInvite)
-    .values({
-      workspaceId,
-      token: generateInviteToken(),
-      createdBy: userId,
-    })
-    .onConflictDoNothing()
-    .returning({ token: workspaceInvite.token });
-  if (created) return created;
-
-  // A concurrent member created the link first; serve theirs.
-  const [raced] = await db
-    .select({ token: workspaceInvite.token })
-    .from(workspaceInvite)
-    .where(eq(workspaceInvite.workspaceId, workspaceId))
-    .limit(1);
-  return raced ?? null;
+  role: InviteRole = "member",
+) {
+  return manageInvite(userId, workspaceId, role, false);
 }
 
-/** Revokes the current link by regenerating it. Members only. */
 export async function regenerateWorkspaceInvite(
   userId: string,
   workspaceId: string,
-): Promise<{ token: string } | null> {
-  const [member] = await requireMembershipId(userId, workspaceId);
-  if (!member) return null;
-
-  await db
-    .delete(workspaceInvite)
-    .where(eq(workspaceInvite.workspaceId, workspaceId));
-  return getOrCreateWorkspaceInvite(userId, workspaceId);
+  role: InviteRole = "member",
+) {
+  return manageInvite(userId, workspaceId, role, true);
 }
 
-export type RedeemInviteResult =
-  | { ok: true; workspaceId: string; workspaceName: string; alreadyMember: boolean }
-  | { ok: false; error: "not_found" | "already_member_other_workspace" };
-
-/**
- * Redeems a join link for the given profile: adds them to the workspace
- * (no-op when already a member). Never reveals whether a token existed for
- * non-members of anything else — a bad token is just "not found".
- */
-export async function redeemWorkspaceInvite(
-  userId: string,
-  token: string,
-): Promise<RedeemInviteResult> {
-  const [invite] = await db
+async function readInvite(database: Database, token: string, lock: boolean) {
+  if (typeof token !== "string" || !/^[a-zA-Z0-9_-]{22}$/.test(token)) return null;
+  const query = database
     .select({
       workspaceId: workspaceInvite.workspaceId,
       workspaceName: workspace.name,
+      role: workspaceInvite.role,
     })
     .from(workspaceInvite)
     .innerJoin(workspace, eq(workspace.id, workspaceInvite.workspaceId))
     .where(eq(workspaceInvite.token, token))
     .limit(1);
-  if (!invite) return { ok: false, error: "not_found" };
+  // A rotate either completes before this read or waits until the join commits.
+  const [row] = await (lock ? query.for("share", { of: workspaceInvite }) : query);
+  if (!row || !isInviteRole(row.role)) return null;
+  return { ...row, role: row.role };
+}
 
-  const [existingMembership] = await requireMembershipId(userId, invite.workspaceId);
-  if (existingMembership) {
+export async function getInvitePreview(token: string) {
+  return readInvite(db, token, false);
+}
+
+export type RedeemInviteResult =
+  | { ok: true; workspaceId: string; workspaceName: string; alreadyMember: boolean }
+  | { ok: false; error: "not_found" };
+
+export async function redeemWorkspaceInvite(
+  userId: string,
+  token: string,
+): Promise<RedeemInviteResult> {
+  return db.transaction(async (tx) => {
+    const invite = await readInvite(tx, token, true);
+    if (!invite) return { ok: false, error: "not_found" };
+
+    // Never change a role through a link, even under concurrent redemptions.
+    const [joined] = await tx
+      .insert(workspaceMember)
+      .values({ workspaceId: invite.workspaceId, userId, role: invite.role })
+      .onConflictDoNothing({ target: [workspaceMember.workspaceId, workspaceMember.userId] })
+      .returning({ id: workspaceMember.id });
     return {
       ok: true,
       workspaceId: invite.workspaceId,
       workspaceName: invite.workspaceName,
-      alreadyMember: true,
+      alreadyMember: !joined,
     };
-  }
-
-  await db
-    .insert(workspaceMember)
-    .values({
-      workspaceId: invite.workspaceId,
-      userId,
-      role: "member",
-    })
-    .onConflictDoNothing();
-
-  return {
-    ok: true,
-    workspaceId: invite.workspaceId,
-    workspaceName: invite.workspaceName,
-    alreadyMember: false,
-  };
+  });
 }

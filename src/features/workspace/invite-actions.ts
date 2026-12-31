@@ -1,5 +1,6 @@
 "use server";
 
+import type { InviteRole } from "@/lib/workspaces/access";
 import { getAuth } from "@/lib/auth/server";
 import { getApplicationUserId } from "@/lib/auth/profile";
 import {
@@ -14,18 +15,17 @@ async function requireUserId(): Promise<string> {
   return getApplicationUserId(session.user);
 }
 
-export type InviteResult =
-  | { ok: true; token: string }
-  | { ok: false; error: string };
+export type InviteResult = { ok: true; token: string } | { ok: false; error: string };
 
-/** Members only: the workspace's active join-link token. */
+/** Owners can share a separate workspace invite for each permission level. */
 export async function getInviteTokenAction(
   workspaceId: string,
+  role: InviteRole = "member",
 ): Promise<InviteResult> {
   try {
     const userId = await requireUserId();
-    const invite = await getOrCreateWorkspaceInvite(userId, workspaceId);
-    if (!invite) return { ok: false, error: "Not a member of this workspace" };
+    const invite = await getOrCreateWorkspaceInvite(userId, workspaceId, role);
+    if (!invite) return { ok: false, error: "Only owners can manage workspace invitations" };
     return { ok: true, token: invite.token };
   } catch (error) {
     console.error("getInviteTokenAction failed:", error);
@@ -36,11 +36,12 @@ export async function getInviteTokenAction(
 /** Revokes the current link and issues a fresh one. */
 export async function regenerateInviteTokenAction(
   workspaceId: string,
+  role: InviteRole = "member",
 ): Promise<InviteResult> {
   try {
     const userId = await requireUserId();
-    const invite = await regenerateWorkspaceInvite(userId, workspaceId);
-    if (!invite) return { ok: false, error: "Not a member of this workspace" };
+    const invite = await regenerateWorkspaceInvite(userId, workspaceId, role);
+    if (!invite) return { ok: false, error: "Only owners can manage workspace invitations" };
     return { ok: true, token: invite.token };
   } catch (error) {
     console.error("regenerateInviteTokenAction failed:", error);
@@ -49,12 +50,9 @@ export async function regenerateInviteTokenAction(
 }
 
 export type RedeemResult =
-  | { ok: true; workspaceName: string; alreadyMember: boolean }
-  | { ok: false; error: string };
+  { ok: true; workspaceName: string; alreadyMember: boolean } | { ok: false; error: string };
 
-export async function redeemInviteAction(
-  token: string,
-): Promise<RedeemResult> {
+export async function redeemInviteAction(token: string): Promise<RedeemResult> {
   try {
     if (typeof token !== "string" || token === "") {
       return { ok: false, error: "This invite link is not valid." };
