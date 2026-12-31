@@ -1,4 +1,5 @@
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowDownIcon } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -9,10 +10,27 @@ import { EditorPreview } from "./editor-preview";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Write Markdown together · Editora",
-  description:
-    "Write and comment in real time with Editora. Sync a folder with GitHub or edit Markdown files without keeping a workspace copy.",
+const title = "Collaborative Markdown editor with two-way GitHub sync";
+const description =
+  "Write and comment together in real time. Sync Markdown files both ways with a GitHub folder. Try Editora’s open-source editor without signing up.";
+const mark = "https://editora.sh/editora-e-mark.png";
+
+export const metadata: Metadata = {
+  title: { absolute: `${title} · Editora` },
+  description,
+  alternates: { canonical: "https://editora.sh/" },
+  openGraph: {
+    title: `Editora · ${title}`,
+    description,
+    url: "https://editora.sh/",
+    images: [{ url: mark, width: 512, height: 512, alt: "Editora" }],
+  },
+  twitter: {
+    card: "summary",
+    title: `Editora · ${title}`,
+    description,
+    images: [mark],
+  },
 };
 
 export default async function LandingPage() {
@@ -51,27 +69,27 @@ export default async function LandingPage() {
 
       <main>
         <section className="grid items-center gap-6 py-11 sm:py-16 lg:grid-cols-[1.45fr_1fr] lg:gap-14 lg:py-16">
-          <h1 className="font-heading text-[clamp(2.25rem,11vw,4.875rem)] lg:text-[min(6.4vw,4.875rem)] leading-[1.01] tracking-[-0.05em]">
-            Write Markdown
+          <h1 className="font-heading text-[clamp(2.25rem,12.5vw,4.875rem)] lg:text-[min(6.4vw,4.875rem)] leading-[1.01] tracking-[-0.05em]">
+            Google Docs
             <br />
-            <em>together.</em>
+            for <em>Markdown.</em>
           </h1>
           <div className="flex max-w-lg flex-col items-start gap-6">
             <p className="text-lg leading-relaxed text-pretty">
-              Invite a teammate to edit and comment in real time. Connect a
-              GitHub folder and your changes sync both ways.
+              Write and comment together in real time. Connect a GitHub folder
+              and Editora automatically syncs your Markdown files both ways.
             </p>
-            <div className="flex flex-wrap items-center gap-5">
-              <Link className={buttonVariants({ size: "lg" })} href="/sign-up">
-                Start writing
-                <ArrowRightIcon data-icon="inline-end" />
-              </Link>
-              <a
-                href="#demo"
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-5">
+              <a className={buttonVariants({ size: "lg" })} href="#demo">
+                Try without signing up
+                <ArrowDownIcon data-icon="inline-end" />
+              </a>
+              <Link
+                href="/sign-up"
                 className="py-2 text-sm font-medium underline underline-offset-4"
               >
-                Try without signing up
-              </a>
+                Create a workspace
+              </Link>
             </div>
           </div>
         </section>
@@ -89,9 +107,9 @@ export default async function LandingPage() {
             <div>
               <h3 className="mb-2 font-semibold">Shared workspace</h3>
               <p className="text-muted-foreground">
-                Editora saves an encrypted copy so your team can write together
-                and review comments. Turn on GitHub sync to commit edits and
-                pull in changes even when the tab is closed.
+                Editora stores an encrypted copy for your team. Turn on sync and
+                edits here become commits on GitHub. Push a change from your
+                code editor and it appears here, too. Comments stay in Editora.
               </p>
             </div>
             <div>
@@ -106,8 +124,23 @@ export default async function LandingPage() {
         </section>
       </main>
 
-      <footer className="flex items-center justify-between border-t py-7 text-sm">
+      <footer className="flex flex-col items-start gap-3 border-t py-7 text-sm sm:flex-row sm:items-center sm:justify-between">
         <span className="font-heading text-xl">Editora</span>
+        <span>
+          <a
+            href="https://github.com/mkeresty/editora"
+            className="hover:underline"
+          >
+            Open source on GitHub
+          </a>
+          {" · "}
+          <a
+            href="https://github.com/mkeresty/editora/blob/main/LICENSE"
+            className="hover:underline"
+          >
+            MIT License
+          </a>
+        </span>
         <a href="mailto:hello@editora.sh" className="hover:underline">
           hello@editora.sh
         </a>

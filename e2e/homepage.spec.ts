@@ -28,12 +28,25 @@ for (const [width, colorScheme] of [
     });
 
     await page.goto("/");
+    await expect(page).toHaveTitle(/Markdown.*two-way GitHub sync/);
+    await expect(
+      page.getByRole("link", { name: "Try without signing up" }),
+    ).toHaveAttribute("href", "#demo");
+    await expect(
+      page.getByRole("link", { name: "Open source on GitHub" }),
+    ).toHaveAttribute("href", "https://github.com/mkeresty/editora");
+    await expect(
+      page.getByRole("link", { name: "MIT License" }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/mkeresty/editora/blob/main/LICENSE",
+    );
     await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
       "/sign-in",
     );
     await expect(
-      page.getByRole("link", { name: "Start writing" }),
+      page.getByRole("link", { name: "Create a workspace" }),
     ).toHaveAttribute("href", "/sign-up");
     const demo = page.getByRole("region", { name: "Try Editora" });
     const title = demo.getByLabel("Document title", { exact: true });
