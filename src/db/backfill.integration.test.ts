@@ -180,6 +180,35 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
     });
   });
 
+  it("rotates a connected directory and preserves an ordinary collection's null mapping", async () => {
+    const target = JSON.stringify({
+      repository: "team/private",
+      directory: "notes",
+    });
+    const connected = randomUUID();
+    const ordinary = randomUUID();
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", old);
+    const value = encryptField("folder.github_directory", target);
+    await sql`insert into folder (id, github_directory) values (${connected}, ${value}), (${ordinary}, null)`;
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", current);
+    expect(
+      await backfillContent(sql, { apply: true, oldKey: old }),
+    ).toMatchObject({
+      rowsScanned: 2,
+      rotationFields: 1,
+      rowsUpdated: 1,
+    });
+    const [row] =
+      await sql`select github_directory from folder where id = ${connected}`;
+    expect(decryptField("folder.github_directory", row.github_directory)).toBe(
+      target,
+    );
+    expect(
+      (await sql`select github_directory from folder where id = ${ordinary}`)[0]
+        .github_directory,
+    ).toBeNull();
+  });
+
   it("serializes simultaneous applies and only writes each row once", async () => {
     const other = postgres(databaseUrl, { max: 1, onnotice: () => {} });
     try {
