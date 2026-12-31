@@ -13,6 +13,8 @@ describe("getSafeCallbackPath", () => {
     expect(getSafeCallbackPath("https://example.com")).toBe("/app");
     expect(getSafeCallbackPath("//example.com")).toBe("/app");
     expect(getSafeCallbackPath("/\\example.com")).toBe("/app");
+    expect(getSafeCallbackPath("/app/..//example.com")).toBe("/app");
+    expect(getSafeCallbackPath("/\t/example.com")).toBe("/app");
   });
 
   it("removes an expired OAuth verifier from a callback path", () => {

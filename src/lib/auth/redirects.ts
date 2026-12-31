@@ -11,7 +11,8 @@ export function getSafeCallbackPath(next: string | null | undefined): string {
     !next ||
     !next.startsWith("/") ||
     next.startsWith("//") ||
-    next.includes("\\")
+    next.includes("\\") ||
+    /[\r\n\t]/.test(next)
   ) {
     return DEFAULT_CALLBACK_PATH;
   }
@@ -19,6 +20,10 @@ export function getSafeCallbackPath(next: string | null | undefined): string {
   // An OAuth verifier is single-use. Never carry it into another sign-in
   // attempt, where it could be mistaken for the new provider callback.
   const url = new URL(next, "https://editora.invalid");
+  // Normalizing a path such as /a/..//host can reveal a second leading slash.
+  if (url.origin !== "https://editora.invalid" || url.pathname.startsWith("//")) {
+    return DEFAULT_CALLBACK_PATH;
+  }
   url.searchParams.delete(OAUTH_SESSION_VERIFIER_PARAM);
   return `${url.pathname}${url.search}${url.hash}`;
 }
