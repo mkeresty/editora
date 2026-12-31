@@ -252,6 +252,9 @@ export function ConflictReview({
       </h4>
       {versions && (
         <>
+          {versions.problem && (
+            <p className="font-medium wrap-anywhere">{versions.problem}</p>
+          )}
           <p className="text-muted-foreground">
             {changes === null
               ? "This change is too large to highlight. Both files are shown in full."

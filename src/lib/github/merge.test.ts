@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
-import { mergeMarkdown } from "./merge";
+import { mergeMarkdown as plan } from "./merge";
+
+function mergeMarkdown(base: string, local: string, remote: string) {
+  return plan(base, local, remote).result;
+}
 
 describe("three-way Markdown merge", () => {
   const cases: [string, string, string, string, string | null][] = [
@@ -91,5 +95,70 @@ describe("three-way Markdown merge", () => {
     expect(
       mergeMarkdown("a\nb", paragraph + "\nb", "a\n" + paragraph),
     ).toBeNull();
+  });
+});
+
+describe("Markdown reference safety", () => {
+  const base = "First\n\nSecond";
+  it.each([
+    ["two unresolved footnotes", "First[^3]\n\nSecond", "First\n\nSecond[^3]"],
+    [
+      "one new definition",
+      "First[^3]\n\nSecond",
+      "First\n\nSecond[^3]\n\n[^3]: GitHub",
+    ],
+    ["case folded IDs", "First[^Note]\n\nSecond", "First\n\nSecond[^note]"],
+  ])("pauses for %s", (_, local, remote) => {
+    for (const [a, b] of [
+      [local, remote],
+      [remote, local],
+    ]) {
+      expect(plan(base, a, b)).toMatchObject({
+        result: null,
+        problem: expect.stringMatching(/\[(\^3|\^note|ref)\]/),
+      });
+    }
+  });
+  it.each([
+    ["[^3]", "[^3]"],
+    ["[ref]", "[REF]"],
+  ])("blocks duplicate definitions of %s on separate lines", (label, other) => {
+    const original = "First\n\nPlaceholder A\n\nSecond\n\nPlaceholder B";
+    const left = original.replace("Placeholder A", label + ": /one");
+    const right = original.replace("Placeholder B", other + ": /two");
+    expect(plan(original, left, right)).toEqual({
+      result: null,
+      problem: expect.stringContaining("multiple definitions for " + label),
+    });
+  });
+  it("detects retargeting while another editor adds a reference", () => {
+    const original = base + "\n\n[^3]: old";
+    expect(
+      plan(
+        original,
+        original.replace("First", "First[^3]"),
+        original.replace("old", "new"),
+      ).problem,
+    ).toContain("[^3]");
+  });
+  it.each([
+    ["different labels", "First[^3]", "Second[^4]"],
+    ["escaped brackets", "First\\[^3]", "Second[^3]"],
+    ["inline code", "First `[^3]`", "Second[^3]"],
+    ["fenced code", "~~~\n[^3]\n~~~", "Second[^3]"],
+  ])("keeps independent changes with %s", (_, left, right) => {
+    expect(mergeMarkdown(base, left + "\n\nSecond", "First\n\n" + right)).toBe(
+      left + "\n\n" + right,
+    );
+  });
+  it("allows both authors to cite the same established footnote", () => {
+    const original = base + "\n\n[^3]: source";
+    expect(
+      mergeMarkdown(
+        original,
+        original.replace("First", "First[^3]"),
+        original.replace("Second", "Second[^3]"),
+      ),
+    ).toBe("First[^3]\n\nSecond[^3]\n\n[^3]: source");
   });
 });

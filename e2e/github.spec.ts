@@ -235,7 +235,10 @@ test("a linked draft requires a separate publisher, current diff and explicit ap
     await expect(page.getByText(/Saved \d/)).toBeVisible();
   };
   await expect(page.locator(".tiptap-prose h1")).toHaveText("Original");
-  const source = page.getByRole("link", { name: "Open on GitHub", exact: true });
+  const source = page.getByRole("link", {
+    name: "Open on GitHub",
+    exact: true,
+  });
   await expect(source).toHaveAttribute(
     "href",
     "https://github.com/fixtures/handbook/blob/main/guide.md",
@@ -761,6 +764,23 @@ test("folder sync merges independent edits and resolves overlapping edits in an 
     await page.reload();
     await expect(button("Review conflict")).toHaveCount(0);
     await expect(page.getByText(/Automatic sync · active/)).toBeVisible();
+
+    const cited = merged.replace("Tokyo", "Tokyo[^3]");
+    const upstream = merged.replace("Nara", "Nara[^3]");
+    await edit(cited);
+    await push(upstream);
+    await expect(async () => {
+      await tick();
+      await page.reload();
+      await expect(button("Review conflict")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20000 });
+    await expectBoth(cited);
+    expect((await direct("read")).markdown).toBe(upstream);
+    await button("Review conflict").click();
+    await expect(
+      review.getByText(/Check \[\^3\] in both versions/),
+    ).toBeVisible();
+    await button("Cancel").click();
     await button("Stop sync").click();
     await expect(button("Stop sync")).toHaveCount(0);
   } finally {

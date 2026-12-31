@@ -22,6 +22,8 @@ Open **Browse GitHub** to check sync status, see paths needing review or **Stop 
 
 Editora compares both copies with the last synced Markdown. It can merge independent changes, including edits to different words in the same paragraph. For example, changing the meeting place in Editora and the day on GitHub can update both in the open note. The worker publishes the result on a later pass if it differs from GitHub.
 
+Before combining concurrent edits, Editora checks Markdown footnotes and reference definitions. If two writers introduce `[^3]` in different paragraphs, review the sources and give distinct notes separate labels, such as `[^3]` and `[^4]`. Update both the citations and definitions. Repeated citations of an existing unchanged footnote are allowed. Review can also flag duplicate link definitions or a changed target used by a new reference. The check runs on automatic merges. You decide what to keep in a manual resolution.
+
 When edits overlap, the common version is unavailable or the comparison is too complex, that file pauses. Other files keep syncing. A workspace owner can open **Browse GitHub → Needs review → Review conflict**, compare the highlighted changes, then choose **Use Editora** or **Use GitHub** or edit **Resolved Markdown** directly. Check the whole file before selecting **Apply resolution**. If either copy has changed since review, reload the versions and check the draft again.
 
 Editora saves both inputs in encrypted document history when it merges or applies a resolution. GitHub receives the final Markdown through the usual branch check. Missing files and path collisions require separate attention.

@@ -262,6 +262,34 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           original,
           decision,
         );
+      const article = "First paragraph.\n\nSecond paragraph.";
+      remote.set(original, article);
+      advance();
+      await tick();
+      const localCitation = article.replace("First", "First[^3]");
+      const remoteCitation =
+        article.replace("Second", "Second[^3]") + "\n\n[^3]: Other source";
+      await edit(primary, localCitation);
+      remote.set(original, remoteCitation);
+      advance();
+      const beforeCollision = commit.mock.calls.length;
+      for (let pass = 0; pass < 2; pass++) {
+        expect((await tick()).reviewable).toEqual([original]);
+        expect(await review()).toMatchObject({
+          ok: true,
+          local: localCitation,
+          remote: remoteCitation,
+          problem: expect.stringContaining("[^3]"),
+        });
+        expect((await get(primary)).contentMd).toBe(localCitation);
+        expect(remote.get(original)).toBe(remoteCitation);
+        expect(commit).toHaveBeenCalledTimes(beforeCollision);
+      }
+      // A corrected upstream version makes the old conflict obsolete.
+      remote.set(original, localCitation);
+      advance();
+      expect((await tick()).status).toBe("active");
+
       for (const [index, choice] of ["custom", "remote", "local"].entries()) {
         const left = "Local" + index;
         const right = "Remote" + index;

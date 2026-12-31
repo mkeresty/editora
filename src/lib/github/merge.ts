@@ -1,3 +1,4 @@
+import { referenceProblem } from "./references";
 import { diffArrays } from "diff";
 
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
@@ -123,11 +124,7 @@ function combine(
 }
 
 /** Return null to leave both sides untouched for a person to review. */
-export function mergeMarkdown(
-  base: string,
-  local: string,
-  remote: string,
-): string | null {
+function mergeText(base: string, local: string, remote: string): string | null {
   if (
     [base, local, remote].some((s) => Buffer.byteLength(s) > MAX_MARKDOWN_BYTES)
   )
@@ -138,4 +135,12 @@ export function mergeMarkdown(
   return result !== null && Buffer.byteLength(result) <= MAX_MARKDOWN_BYTES
     ? result
     : null;
+}
+
+export function mergeMarkdown(base: string, local: string, remote: string) {
+  const result = mergeText(base, local, remote);
+  if (result === null || local === remote || local === base || remote === base)
+    return { result };
+  const problem = referenceProblem(base, local, remote, result);
+  return problem ? { result: null, problem } : { result };
 }

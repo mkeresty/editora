@@ -4,6 +4,10 @@
 
 This tracker covers the public beta of [Editora](https://editora.sh). The GitHub repository is [mkeresty/editora](https://github.com/mkeresty/editora). The baseline audit and dated pilot notes below describe earlier releases.
 
+### 2026-12-31 · P0 Markdown reference collisions
+
+Depends on concurrent GitHub edit review. Pause automatic merges when separate edits introduce the same new footnote ID or duplicate reference definitions. Show the label during review and preserve both versions across worker retries. The database regression and two-user Chromium journey passed, including rich editor bracket escaping. Existing shared citations and code examples remain mergeable.
+
 ### 2026-12-31 · P0 concurrent GitHub edits
 
 Automatic folder sync now merges independent edits and provides owner review for overlapping changes. This requires an existing folder grant and document history. Acceptance covers an open room with two editors, automatic publication, both original versions in encrypted history, stale draft recovery, and access revocation. Two-user Chromium and Firefox tests passed with the GitHub fixture. All 722 unit and integration tests passed.

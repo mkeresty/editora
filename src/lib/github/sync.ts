@@ -35,7 +35,7 @@ type State = {
   conflicts: string[];
   // Encrypted with the existing sync state. Remember only fingerprints, not
   // downloaded bodies. A blocked file must not consume the next pass's budget.
-  blocked?: { path: string; revision: string }[];
+  blocked?: { path: string; revision: string; problem?: string }[];
   connectionId?: string;
   linked: Link[];
   seen: string[];
@@ -327,7 +327,10 @@ async function prepare(s: State, d: GithubDirectory) {
   const retry = new Set(s.failedReads);
   needed.sort((a, b) => Number(retry.has(a.path)) - Number(retry.has(b.path)));
   const reads = new Map<string, string>();
-  const merges = new Map<string, { revision: string; result: string | null }>();
+  const merges = new Map<
+    string,
+    { revision: string } & ReturnType<typeof mergeMarkdown>
+  >();
   const failed = new Set(
     needed.filter((f) => retry.has(f.path)).map((f) => f.path),
   );
@@ -340,15 +343,15 @@ async function prepare(s: State, d: GithubDirectory) {
         const n = mapped.get(path);
         if (n?.base && blob(n.contentMd) !== n.base) {
           const revision = revisionFor(s, n, blobSha);
-          let result: string | null = null;
+          let outcome: ReturnType<typeof mergeMarkdown> = { result: null };
           try {
             // syncRead pins and verifies the exact Git blob, even after a rebase.
             const base = await syncRead(token, d.repository, path, n.base);
-            result = mergeMarkdown(base, n.contentMd, incoming);
+            outcome = mergeMarkdown(base, n.contentMd, incoming);
           } catch {
             // If the ancestor is unavailable, require an explicit human choice.
           }
-          merges.set(path, { revision, result });
+          merges.set(path, { revision, ...outcome });
         }
       } catch {
         failed.add(path);
@@ -507,7 +510,13 @@ async function reviewTarget(
 }
 
 type ReviewFailure = { ok: false; error: string };
-type Reviewed = { ok: true; local: string; remote: string; revision: string };
+type Reviewed = {
+  ok: true;
+  local: string;
+  remote: string;
+  revision: string;
+  problem?: string;
+};
 
 export async function reviewGithubConflict(
   userId: string,
@@ -524,7 +533,8 @@ export async function reviewGithubConflict(
     const { contentMd, revision } = decision;
     const invalid = {
       ok: false,
-      error: "Use valid Markdown up to 512 KiB, then reload versions and try again.",
+      error:
+        "Use valid Markdown up to 512 KiB, then reload versions and try again.",
     } as const;
     if (
       typeof contentMd !== "string" ||
@@ -596,18 +606,32 @@ export async function reviewGithubConflict(
         s.status = s.conflicts.length ? "conflict" : "pending";
         await persist(tx, s);
       }
-      return { docId: doc.id, local: doc.contentMd, revision };
+      return {
+        docId: doc.id,
+        local: doc.contentMd,
+        revision,
+        problem: s.blocked?.find(
+          (b) => b.path === path && b.revision === revision,
+        )?.problem,
+      };
     });
     if (!result) return stale;
     if ("busy" in result)
       return {
         ok: false,
-        error: "A sync is running. Reload versions in a moment before applying again.",
+        error:
+          "A sync is running. Reload versions in a moment before applying again.",
       };
     // The persisted notification is retried by the worker on failure.
     if (decision && decision.contentMd !== result.local)
       await notifyGithubRooms([result.docId]).catch(() => {});
-    return { ok: true, local: result.local, remote, revision: result.revision };
+    return {
+      ok: true,
+      local: result.local,
+      remote,
+      revision: result.revision,
+      problem: result.problem,
+    };
   } catch {
     return failure;
   }
@@ -662,12 +686,12 @@ async function reconcile(
     if (hash !== upstream && hash !== n.base) {
       const revision = revisionFor(s, n, upstream);
       const merge = plan.merges.get(path);
-      if (
-        s.blocked?.some((b) => b.path === path && b.revision === revision) ||
-        (merge?.revision === revision && merge.result === null)
-      ) {
+      const prior = s.blocked?.find(
+        (b) => b.path === path && b.revision === revision,
+      );
+      if (prior || (merge?.revision === revision && merge.result === null)) {
         conflicts.add(path);
-        blocked.push({ path, revision });
+        blocked.push(prior ?? { path, revision, problem: merge?.problem });
         continue;
       }
       // The editor may have changed since prepare(), or this path may
