@@ -87,7 +87,7 @@ export const verification = pgTable(
 /* Domain                                                              */
 /* ------------------------------------------------------------------ */
 
-export const workspaceRole = pgEnum("workspace_role", ["owner", "member"]);
+export const workspaceRole = pgEnum("workspace_role", ["owner", "member", "viewer"]);
 
 export const workspace = pgTable(
   "workspace",
@@ -124,9 +124,9 @@ export const workspaceMember = pgTable(
 );
 
 /**
- * Join links. One active link per workspace: regenerating deletes the old
- * token, which is also how an owner revokes access. Links are multi-use —
- * every redemption adds the redeeming profile as a workspace member.
+ * Multi-use join links are managed by workspace owners. Link creation and
+ * rotation lock the workspace row to serialize requests for each role.
+ * Rotating a link revokes outstanding URLs, preserving existing memberships.
  */
 export const workspaceInvite = pgTable(
   "workspace_invite",
