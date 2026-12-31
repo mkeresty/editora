@@ -10,6 +10,8 @@ function healthy(url: string) {
       '<form id="sign-in-form"><input type="password"></form>',
       { headers: { ...headers, "content-type": "text/html; charset=utf-8" } },
     );
+  if (url.endsWith("/github-sync"))
+    return new Response(null, { status: 403, headers });
   if (url.endsWith("/healthz"))
     return Response.json(
       { ok: true },
@@ -24,10 +26,13 @@ it("requires a healthy set of anonymous checks in a single attempt", async () =>
   request.mockRejectedValueOnce(new Error("secret response"));
   const report = vi.fn();
   expect(await runProbe(request, pause, report)).toBe(0);
-  expect(request).toHaveBeenCalledTimes(6);
+  expect(request).toHaveBeenCalledTimes(8);
   expect(pause.mock.calls).toEqual([[3000]]);
   expect(JSON.stringify(report.mock.calls)).not.toContain("secret");
-  for (const [, init] of request.mock.calls) {
+  for (const [url, init] of request.mock.calls) {
+    expect(init?.method).toBe(
+      String(url).endsWith("/github-sync") ? "POST" : "GET",
+    );
     expect(init).toMatchObject({
       credentials: "omit",
       redirect: "error",
@@ -38,6 +43,10 @@ it("requires a healthy set of anonymous checks in a single attempt", async () =>
 });
 
 it.each([
+  [
+    "/api/collab/github-sync",
+    () => new Response(null, { status: 204, headers }),
+  ],
   ["/healthz", () => new Response("private", { status: 503 })],
   [
     "/healthz",
@@ -80,7 +89,7 @@ it.each([
     String(input).endsWith(path) ? bad() : healthy(String(input)),
   );
   expect(await runProbe(request, pause, report)).toBe(1);
-  expect(request).toHaveBeenCalledTimes(9);
+  expect(request).toHaveBeenCalledTimes(12);
   expect(pause.mock.calls).toEqual([[3000], [11000]]);
   expect(report).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(report.mock.calls)).not.toContain("private");

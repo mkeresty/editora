@@ -1,8 +1,8 @@
 # GitHub sync options for Editora
 
-The opt-in two-way pilot supersedes the original research proposal below. Automatic publishing is off by default. The only approved installation for this pilot is the sandbox.
+Automatic publishing is off by default. Workspace owners install the reader and publisher on selected repositories, then authorize sync separately for each connected folder. The self-service rollout uses the same GitHub permission checks as the original sandbox.
 
-## Two-way pilot
+## Automatic two-way sync
 
 The worker compares local Markdown, the linked Git blob and the current branch snapshot. A one-sided change travels to the unchanged side. Matching content advances the baseline. Divergent versions and missing counterparts require review. A conditional commit checks the current branch head, and a durable first-publication record recovers uncertain commit responses. The worker waits for five seconds of quiet before sending changes. Each pass reads up to ten changed files and sends up to ten notes in a batch. Use fewer than 500 regular, non-executable UTF-8 Markdown files of up to 512 KiB each. Nested paths appear as notes in one collection. There is no automatic rename or deletion. See [operations](DEPLOYMENT.md#automatic-folder-sync).
 

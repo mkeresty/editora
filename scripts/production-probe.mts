@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 const endpoints = {
   signIn: "https://editora.sh/sign-in",
   storage: "https://editora.sh/api/collab/health",
+  sync: "https://editora.sh/api/collab/github-sync",
   room: "https://editora-collab.onrender.com/healthz",
 };
 type Check = keyof typeof endpoints;
@@ -25,12 +26,15 @@ async function check(name: Check, request: typeof fetch) {
   let response: Response | undefined;
   try {
     response = await request(endpoints[name], {
+      method: name === "sync" ? "POST" : "GET",
       signal: AbortSignal.timeout(10_000),
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
     });
     if (name !== "room" && !hsts(response)) return "hsts";
+    if (name === "sync")
+      return response.status === 403 ? null : "anonymous-access";
     if (name === "storage")
       return response.status === 401 ? null : "anonymous-access";
     if (response.status !== 200) return "http";

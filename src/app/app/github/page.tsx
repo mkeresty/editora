@@ -2,7 +2,7 @@ import { ExternalLinkIcon, GitBranchIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { disconnectGithub } from "@/features/github/actions";
 import { GithubDirectories } from "@/features/github/directories";
@@ -209,13 +209,14 @@ export default async function GithubPage({
 
 function InstallationLink({ href, label }: { href: string; label: string }) {
   return (
-    <Button
-      variant="outline"
-      nativeButton={false}
-      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+    <a
+      className={buttonVariants({ variant: "outline" })}
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
     >
       {label}
       <ExternalLinkIcon data-icon="inline-end" />
-    </Button>
+    </a>
   );
 }

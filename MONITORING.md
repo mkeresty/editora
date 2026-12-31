@@ -8,12 +8,13 @@ Run **Production readiness** from the Actions tab on the deployed branch, or run
 node --experimental-strip-types scripts/production-probe.mts
 ```
 
-The probe checks three fixed HTTPS endpoints in parallel. Redirects fail. It sends no cookies or service secrets.
+The probe checks four fixed HTTPS endpoints in parallel. Redirects fail. It sends no cookies or service secrets.
 
 | Endpoint | Required response |
 | --- | --- |
 | `https://editora.sh/sign-in` | HTTP 200, HTML sign-in form, password field and HSTS for at least one year |
 | `https://editora.sh/api/collab/health` | HTTP 401 for anonymous readers and HSTS for at least one year |
+| `https://editora.sh/api/collab/github-sync` | HTTP 403 for an anonymous POST and HSTS for at least one year. No sync run should start. |
 | `https://editora-collab.onrender.com/healthz` | HTTP 200, no-store and exactly `{"ok":true}` from the room's authenticated storage check |
 
 The first complete pass exits successfully. A failing group retries after three seconds, then after another eleven seconds to outlast the room's ten-second readiness cache. Each request has a ten-second timeout. Three failing attempts exit with status 1, making the Actions job fail. The output records the attempt and failing checks without response bodies or credentials. A sign-in page check cannot verify email delivery, OAuth, browser interactivity or a durable write.
