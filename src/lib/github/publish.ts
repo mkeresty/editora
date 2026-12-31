@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
 
 import { decryptField, encryptField } from "@/db/encryption";
-import { GitHubImportError, readGithubMarkdown, readResponse } from "./import";
+import {
+  GitHubImportError,
+  inspectNewGithubPath,
+  readGithubMarkdown,
+  readResponse,
+} from "./import";
 
 type Source = Pick<
   Awaited<ReturnType<typeof readGithubMarkdown>>,
-  "repositoryId" | "repository" | "path" | "branch" | "commitSha" | "blobSha"
->;
+  "repositoryId" | "repository" | "path" | "branch" | "commitSha"
+> & { blobSha: string | null };
 type Review = Source & {
   workspaceId: string;
   userId: string;
@@ -25,7 +30,7 @@ function fingerprint(value: string) {
   return createHash("sha256").update(value).digest("base64url");
 }
 
-// Only called after a bounded, non-empty diff against the linked blob.
+// A null blob SHA binds this review to creation at a verified empty path.
 // Neither the draft nor the credential goes into the client-side receipt.
 export function createReview(
   userId: string,
@@ -102,7 +107,10 @@ async function graphql(token: string, query: string, variables: object) {
 // Recheck installation access with the independent publisher, even if the
 // read-only App already displayed the diff. Pin the ref by repository ID.
 export async function checkBranch(token: string, review: Review) {
-  const remote = await readGithubMarkdown(token, review, true);
+  const remote =
+    review.blobSha === null
+      ? await inspectNewGithubPath(token, review)
+      : await readGithubMarkdown(token, review, true);
   if (
     remote.repositoryId !== review.repositoryId ||
     remote.repository !== review.repository ||
@@ -180,7 +188,12 @@ export async function commitReviewedDraft(
         input: {
           branch: { id: refId },
           expectedHeadOid: review.commitSha,
-          message: { headline: "Update Markdown from Editora" },
+          message: {
+            headline:
+              review.blobSha === null
+                ? "Create Markdown from Editora"
+                : "Update Markdown from Editora",
+          },
           fileChanges: {
             additions: [
               {

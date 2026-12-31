@@ -86,6 +86,7 @@ function checkInput({ repository, path, branch }: ImportInput) {
           part &&
           part !== "." &&
           part !== ".." &&
+          !/^(?:\.git|git~1)[. ]*$/i.test(part) &&
           Buffer.byteLength(part) <= 255,
       ),
     "Choose a Markdown file within 16 path segments of the repository root.",
@@ -203,7 +204,7 @@ async function authorize(get: Get, repository: string) {
  * once and walk its immutable Git tree one segment at a time. No untrusted
  * path component gets interpolated into an API endpoint.
  */
-async function lookupBlob(
+async function lookupPath(
   get: Get,
   root: string,
   branch: string,
@@ -221,11 +222,14 @@ async function lookupBlob(
         Array.isArray(tree.tree) &&
         tree.truncated === false,
     );
-    const entry = tree.tree.find((item) => object(item).path === segment);
-    requireValue(
-      entry,
-      "No Markdown file was found at that path on this branch.",
-    );
+    const entry = tree.tree.find((item) => {
+      const path = object(item).path;
+      requireValue(typeof path === "string" && path && !path.includes("/"));
+      return path === segment;
+    });
+    // Only a complete pinned tree can prove absence. A missing directory
+    // also proves the remaining path is new. Never interpret a 404 this way.
+    if (!entry) return { commitSha, item: null };
     const item = object(entry);
     if (index < parts.length - 1) {
       requireValue(
@@ -235,6 +239,78 @@ async function lookupBlob(
       treeSha = sha(item.sha);
       continue;
     }
+    return { commitSha, item };
+  }
+  throw new GitHubImportError(RESPONSE_ERROR);
+}
+
+async function inspectPath(token: string, input: ImportInput) {
+  const parts = checkInput(input);
+  requireValue(
+    typeof token === "string" && /^[!-~]{1,4096}$/.test(token),
+    "Reconnect GitHub and try again.",
+  );
+  const deadline = AbortSignal.timeout(20_000);
+  const get: Get = async (path) => {
+    const response = await fetch("https://api.github.com" + path, {
+      cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.any([deadline, AbortSignal.timeout(7_000)]),
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: "Bearer " + token,
+        "User-Agent": "Editorial-sh-import",
+        "X-GitHub-Api-Version": "2026-03-10",
+      },
+    });
+    return readResponse(response);
+  };
+  const { repositoryId, repository, defaultBranch } = await authorize(
+    get,
+    input.repository,
+  );
+  const branch = input.branch ?? defaultBranch;
+  checkBranch(branch);
+  const root = "/repos/" + repository;
+  const { commitSha, item } = await lookupPath(get, root, branch, parts);
+  const source = {
+    repositoryId,
+    repository,
+    path: input.path,
+    branch,
+    commitSha,
+  };
+  return { source, get, root, item, parts };
+}
+
+export async function inspectNewGithubPath(token: string, input: ImportInput) {
+  try {
+    const { source, item } = await inspectPath(token, input);
+    requireValue(
+      item === null,
+      "That path already exists on GitHub. Choose another path or import the existing file.",
+    );
+    return { ...source, blobSha: null };
+  } catch (error) {
+    if (error instanceof GitHubImportError) throw error;
+    throw new GitHubImportError(
+      "Could not check the destination on GitHub. Try again.",
+    );
+  }
+}
+
+export async function readGithubMarkdown(
+  token: string,
+  input: ImportInput,
+  forPublish = false,
+) {
+  try {
+    const { source, get, root, item, parts } = await inspectPath(token, input);
+    requireValue(
+      item,
+      "No Markdown file was found at that path on this branch.",
+    );
     requireValue(
       item.type === "blob" &&
         (item.mode === "100644" || item.mode === "100755"),
@@ -249,56 +325,8 @@ async function lookupBlob(
       item.size <= MAX_MARKDOWN_BYTES,
       "Choose a Markdown file up to 512 KiB.",
     );
-    return {
-      commitSha,
-      blobSha: sha(item.sha),
-      size: item.size,
-      mode: item.mode,
-    };
-  }
-  throw new GitHubImportError(RESPONSE_ERROR);
-}
-
-export async function readGithubMarkdown(
-  token: string,
-  input: ImportInput,
-  forPublish = false,
-) {
-  try {
-    const parts = checkInput(input);
-    requireValue(
-      typeof token === "string" && /^[!-~]{1,4096}$/.test(token),
-      "Reconnect GitHub and try again.",
-    );
-    const deadline = AbortSignal.timeout(20_000);
-    const get: Get = async (path) => {
-      const response = await fetch("https://api.github.com" + path, {
-        cache: "no-store",
-        redirect: "error",
-        credentials: "omit",
-        signal: AbortSignal.any([deadline, AbortSignal.timeout(7_000)]),
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: "Bearer " + token,
-          "User-Agent": "Editorial-sh-import",
-          "X-GitHub-Api-Version": "2026-03-10",
-        },
-      });
-      return readResponse(response);
-    };
-    const { repositoryId, repository, defaultBranch } = await authorize(
-      get,
-      input.repository,
-    );
-    const branch = input.branch ?? defaultBranch;
-    checkBranch(branch);
-    const root = "/repos/" + repository;
-    const { commitSha, blobSha, size, mode } = await lookupBlob(
-      get,
-      root,
-      branch,
-      parts,
-    );
+    const blobSha = sha(item.sha);
+    const { size, mode } = item;
     if (forPublish && mode !== "100644")
       throw new GitHubImportError("Publishing executable files is disabled.");
     const blob = await get(root + "/git/blobs/" + blobSha);
@@ -316,11 +344,7 @@ export async function readGithubMarkdown(
     const file = await readMarkdownFile(form);
     if (!file.ok) throw new GitHubImportError(file.error);
     return {
-      repositoryId,
-      repository,
-      path: input.path,
-      branch,
-      commitSha,
+      ...source,
       blobSha,
       contentMd: file.contentMd,
       title: file.title,
