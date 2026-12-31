@@ -14,7 +14,11 @@ For isolated solo debugging, clear `NEXT_PUBLIC_COLLAB_HOST` and restart Next.js
 
 ## Authentication and data
 
-Neon Auth manages credentials and sessions through the app's `/api/auth` proxy. The first verified matching identity may claim an unlinked legacy profile. Account recovery depends on the branch's email verification configuration. Google and GitHub sign-in use Neon provider callbacks at `<NEON_AUTH_BASE_URL>/callback/google` and `<NEON_AUTH_BASE_URL>/callback/github`.
+Neon Auth manages credentials and sessions through the app’s `/api/auth` proxy. Configure email delivery for verification and recovery. Use the provider callback URLs shown in the Neon console for Google and GitHub sign-in. The GitHub Apps for file access use a separate callback described in the [deployment guide](DEPLOYMENT.md#optional-github-app).
+
+New unverified password signups open the verification screen. Choose **Send verification email** and follow the link or enter the code. A matching email alone cannot grant another identity access to a linked profile. Verify the original account first. A verified identity can claim an unlinked legacy profile. If Neon combines an older unverified password credential with OAuth under one ID, recovery may require an email-code password reset followed by a fresh sign-in.
+
+For hosted deployments, point `DATABASE_URL` at the same Neon branch as Auth. [Provider checks](src/lib/auth/provider-link.ts) read verification and account metadata from `neon_auth."user"` and `neon_auth.account`. Loopback databases skip these managed-table queries for local fixtures. Exercise provider linking on a real test branch before release.
 
 The database schema is in `src/db/schema.ts`. Keep encrypted columns in the inventory in `src/db/encryption.ts`. Drizzle applies the field codecs on typed reads and writes. Raw SQL needs explicit codecs. Plaintext equality, sorting and substring searches on protected columns must run on authorized decoded values. Indexed exact lookups use separate keyed digests. Generate SQL with `bun run db:generate --name <change>`, review the SQL and metadata and replay migrations on an empty local database. Keep applied migrations immutable.
 
@@ -27,13 +31,13 @@ docker compose exec db createdb -U postgres editora_test   # once
 export TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/editora_test
 export DATABASE_URL="$TEST_DATABASE_URL"
 bun run db:migrate
-bun run db:migrate
+bun run db:migrate  # check that a second run is safe
 bun run typegen
 bun run typecheck
 bun run lint
 bun run test
 bunx playwright install chromium
-NEXT_PUBLIC_COLLAB_HOST=127.0.0.1:1999 bun run build
+NEON_AUTH_BASE_URL=http://127.0.0.1:3198/auth NEON_AUTH_COOKIE_SECRET="$(openssl rand -base64 32)" NEXT_PUBLIC_COLLAB_HOST=127.0.0.1:1999 bun run build
 E2E_PRODUCTION=1 bun run test:e2e --workers=1
 ```
 

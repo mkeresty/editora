@@ -1,10 +1,6 @@
-Absolutely. Given that you're solo, I would make the agent prompt **opinionated about architecture and scope**. The biggest risk is an agent happily spending 3 weeks building an overengineered SaaS platform instead of getting a beautiful collaborative editor running.
+# Original MVP specification (archived)
 
-I'd also explicitly tell it to **make architectural decisions rather than constantly asking you questions**, while requiring it to document important tradeoffs.
-
-Here’s the prompt I'd hand it:
-
-# Collaborative Markdown Workspace — MVP Engineering Specification
+This is the historical design brief. Use the [launch tracker](LAUNCH.md) for current scope and [architecture](ARCHITECTURE.md) for implemented behavior. Automatic GitHub folder sync has shipped. AI proofreading is outside the product scope.
 
 ## 1. Product Overview
 
