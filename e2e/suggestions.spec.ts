@@ -8,17 +8,17 @@ const replacement = "This is clear";
 const context = "Context stays private.";
 
 async function openSelection(page: Page) {
-  const paragraph = page.locator(".tiptap-prose p").first();
+  await page.bringToFront();
+  const editor = page.locator(".tiptap-prose");
+  await expect(editor).toBeEditable();
+  const paragraph = editor.locator("p").first();
   await expect(paragraph).toContainText(original);
-  await paragraph.click();
-  await paragraph.evaluate((p) => {
-    const range = document.createRange();
-    range.selectNodeContents(p);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-  });
-  // Wait for the editor to observe selectionchange before shifting focus.
+  await paragraph.click({ position: { x: 1, y: 10 } });
+  for (let i = 0; i < original.length; i++)
+    await page.keyboard.press("Shift+ArrowRight");
+  await expect
+    .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+    .toBe(original);
   await expect(
     page.getByRole("button", { name: "Add comment", exact: true }),
   ).toBeVisible();

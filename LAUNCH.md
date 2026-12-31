@@ -10,6 +10,8 @@ This is the implementation tracker for the Native repository. The launch discuss
 
 ### Follow-up verification · 2026-12-30 EST
 
+- Production revision `6dc2278` passed the new discussion and mention journeys in Chromium, Firefox and WebKit 18.4. Verified a blank-document thread across reload, a paragraph thread without highlighting, draft preservation, navigation to the passage and a separate viewer opening the correct thread from the profile bell. Read state persisted after reload. Removed nine isolated test identities. The encryption audit found no plaintext fields.
+
 - GitHub and Google sign-in both returned to the same existing workspace in the production browser. A reload after Google sign-in retained the session. The production Neon console showed six hours of point-in-time history, no scheduled snapshots, the shared email server and optional signup verification. Scheduled snapshots require an upgrade. No live database restore, billing change or authentication policy change was made.
 - Vercel and Render both served `0eda5b6`. The Vercel build verified migrations and protected data, the public room health probe passed and the private storage check rejected anonymous requests.
 
