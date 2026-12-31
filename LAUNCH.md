@@ -12,6 +12,9 @@ This tracker covers the public beta of [Editora](https://editora.sh). The GitHub
 
 ### Public beta · 2026-12-31
 
+- Distribution and feedback. The [sitemap](https://editora.sh/sitemap.xml) advertises the canonical homepage only. Auth, guest, invitation and workspace routes use noindex. The homepage includes a large social preview and WebApplication metadata. The README links both demonstration videos. Feedback opens a draft with a fixed subject, or copies the address, without forwarding workspace data. Verify both actions with the sidebar and the quick menu on desktop and mobile.
+- A published sitemap does not confirm Google indexing. Check the canonical homepage in Search Console after ownership verification. Treat traffic from the Vercel test hostname and internal demo checks as test activity.
+
 - The homepage leads with collaborative Markdown and two-way GitHub sync. Its primary action opens the local demo. The [analytics guide](MONITORING.md#beta-analytics) covers homepage traffic, anonymous edit counts and retained activation milestones. A production browser check caught header-only privacy signals reaching the analytics script. After adding a server check, Chromium made no analytics requests for either header. Firefox also passed the DNT check. Vercel registered a normal Chrome pageview and the demo counter accepted an empty request once per edited visit. Verification traffic is included in the initial totals.
 - The [22-second recording](https://editora.sh/demo/github-sync.mp4) shows production syncing a sample note in both directions with a sandbox repository. Waiting time was shortened. The temporary membership and account were removed and syncing was stopped for the recording folder. The test exposed an extra blank paragraph when focusing an imported list. A browser regression now covers focus and editing after a final list or table.
 

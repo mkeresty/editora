@@ -28,6 +28,8 @@ Watch your teammate’s selection as they type. Open **Comments** to discuss the
 | **Cmd/Ctrl + P** | Find a document. |
 | **Cmd/Ctrl + /** | See the shortcuts available for your role and document. |
 
+Use **Send feedback** in the workspace or type `:fb` in the quick menu. You can open an email draft or copy the address. No workspace or document details are attached.
+
 ## Choose how to save
 
 | Workflow | Where edits go | When GitHub changes |
