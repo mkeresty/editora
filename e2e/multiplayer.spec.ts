@@ -1,17 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, signUp, test } from "./fixtures";
-
-// Remote caret labels are view decorations. They can appear in the middle
-// of a word in DOM textContent without being part of the shared document.
-function documentText(editor: Locator) {
-  return editor.evaluate((node) => {
-    const copy = node.cloneNode(true) as HTMLElement;
-    copy
-      .querySelectorAll(".collaboration-carets__caret, .ProseMirror-yjs-cursor")
-      .forEach((caret) => caret.remove());
-    return Array.from(copy.children, (block) => block.textContent).join("\n");
-  });
-}
+import { documentText, expect, signUp, test } from "./fixtures";
 
 async function placeAtEnd(editor: Locator) {
   await editor

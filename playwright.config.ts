@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { suggestionFixture } from "./e2e/suggestion-fixture";
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const external = process.env.E2E_EXTERNAL_SERVER === "1";
@@ -26,6 +27,8 @@ if (
   );
 }
 
+const adapter = !external && !hosted ? suggestionFixture() : null;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 90_000,
@@ -45,6 +48,7 @@ export default defineConfig({
               {
                 command: "node e2e/auth-service.mjs",
                 url: authUrl + "/health",
+                env: adapter?.fixture,
               },
             ]
           : []),
@@ -63,6 +67,10 @@ export default defineConfig({
           timeout: 90_000,
           env: {
             DATABASE_URL: database ?? "",
+            SUGGESTION_URL: "",
+            SUGGESTION_TOKEN: "",
+            SUGGESTION_WORKSPACE_IDS: "",
+            ...adapter?.app,
             CONTENT_ENCRYPTION_KEY: process.env.EDITORIAL_TEST_KEY,
             NEXT_PUBLIC_COLLAB_HOST: "127.0.0.1:1999",
             COLLAB_API_SECRET: secret,

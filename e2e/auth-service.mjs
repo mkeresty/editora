@@ -2,6 +2,32 @@
 // Playwright. The app still uses its normal proxy, cookies and session checks.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
+import { createServer as createHttpsServer } from "node:https";
+import { readFileSync } from "node:fs";
+
+// Refuse any context beyond the exact synthetic selections used in the test.
+if (process.env.FIXTURE_CERT && process.env.FIXTURE_KEY && process.env.FIXTURE_TOKEN) {
+  createHttpsServer({
+    cert: readFileSync(process.env.FIXTURE_CERT),
+    key: readFileSync(process.env.FIXTURE_KEY),
+  }, async (request, response) => {
+    if (request.url !== "/copyedit" || request.method !== "POST" ||
+        request.headers.authorization !== "Bearer " + process.env.FIXTURE_TOKEN) {
+      response.writeHead(403).end();
+      return;
+    }
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const input = JSON.parse(body);
+    if (Object.keys(input).sort().join() !== "task,text" ||
+        input.task !== "copyedit" || input.text !== "This are clear") {
+      response.writeHead(400).end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ replacement: "This is clear" }));
+  }).listen(3199, "127.0.0.1");
+}
 
 const sessions = new Map();
 const cookie = "__Secure-neon-auth.session_token";
