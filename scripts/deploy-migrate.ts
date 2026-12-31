@@ -7,14 +7,11 @@
  */
 import { runMigrations } from "../src/db/migrate";
 import { migrationPlan } from "../src/lib/deploy/migrations";
+import { deploymentErrors } from "../src/lib/deploy/preflight";
 
-if (
-  process.env.VERCEL_ENV &&
-  (!process.env.NEON_AUTH_BASE_URL || !process.env.NEON_AUTH_COOKIE_SECRET)
-) {
-  console.error(
-    "Neon Auth requires NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET in this Vercel environment.",
-  );
+const problems = deploymentErrors(process.env);
+if (problems.length) {
+  console.error(problems.join("\n"));
   process.exit(1);
 }
 
