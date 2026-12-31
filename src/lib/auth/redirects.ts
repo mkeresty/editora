@@ -30,7 +30,7 @@ export function getSafeCallbackPath(next: string | null | undefined): string {
 
 /** Creates an auth-page link without dropping a meaningful return path. */
 export function getAuthPageHref(
-  path: "/sign-in" | "/sign-up" | "/reset-password",
+  path: "/sign-in" | "/sign-up" | "/reset-password" | "/verify-email",
   next: string | null | undefined,
 ): string {
   const callbackPath = getSafeCallbackPath(next);

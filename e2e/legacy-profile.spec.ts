@@ -97,9 +97,10 @@ test("a new password owner can verify before adding a second sign-in", async ({
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("supersecret1");
   await page.getByRole("button", { name: "Create account" }).click();
-  await page.waitForURL(/\/app$/);
-  await page.getByRole("button", { name: /Account: Password Owner/ }).click();
-  await page.getByRole("menuitem", { name: "Verify email" }).click();
+  await expect(page).toHaveURL(/\/verify-email$/);
+  await expect(
+    page.getByRole("heading", { name: "Verify your email" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Send verification email" }).click();
   await page.getByLabel("Verification code").fill("654321");
   await page.getByRole("button", { name: "Verify code" }).click();

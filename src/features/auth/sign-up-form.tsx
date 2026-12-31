@@ -72,8 +72,14 @@ export function SignUpForm() {
         );
         return;
       }
+      const next = getSafeCallbackPath(searchParams.get("next"));
+      const result = await response.json();
+      if (result.user?.emailVerified !== true) {
+        router.replace(getAuthPageHref("/verify-email", next));
+        return;
+      }
       toast.success("Account created. Welcome to Editora.");
-      router.replace(getSafeCallbackPath(searchParams.get("next")));
+      router.replace(next);
       router.refresh();
     } catch {
       setError("Network error. Check your connection and try again.");
