@@ -144,6 +144,7 @@ export async function createDocument(input: {
   workspaceId: string;
   folderId?: string | null;
   title?: string;
+  contentMd?: string;
 }) {
   return withWriteAccess(
     input.userId,
@@ -157,11 +158,25 @@ export async function createDocument(input: {
           workspaceId,
           folderId,
           title: input.title?.trim() || "Untitled",
-          contentMd: "",
+          contentMd: input.contentMd ?? "",
           createdBy: input.userId,
           updatedBy: input.userId,
         })
         .returning();
+      // Capture the exact import before the editor can normalize Markdown.
+      // A freshly inserted document is locked until this transaction commits.
+      if (input.contentMd !== undefined) {
+        await recordDocumentVersion(
+          tx,
+          {
+            documentId: created.id,
+            title: created.title,
+            contentMd: created.contentMd,
+            updatedBy: input.userId,
+          },
+          true,
+        );
+      }
       return created;
     },
   );
