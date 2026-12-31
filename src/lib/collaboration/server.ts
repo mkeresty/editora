@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { document, workspaceMember } from "@/db/schema";
+import { recordDocumentVersion } from "@/lib/history/record";
 import { canEdit } from "@/lib/workspaces/access";
 
 type RoomState = { contentMd: string; ydocState: string | null };
@@ -38,6 +39,7 @@ export async function saveCollabSnapshot(input: RoomWrite) {
     const [row] = await tx
       .select({
         workspaceId: document.workspaceId,
+        title: document.title,
         contentMd: document.contentMd,
         ydocState: document.ydocState,
       })
@@ -62,7 +64,7 @@ export async function saveCollabSnapshot(input: RoomWrite) {
         .where(and(
           eq(workspaceMember.workspaceId, row.workspaceId),
           eq(workspaceMember.userId, input.actorId),
-        ));
+        )).for("share");
       if (!actor || !canEdit(actor.role)) return { error: "forbidden" } as const;
     }
 
@@ -74,6 +76,12 @@ export async function saveCollabSnapshot(input: RoomWrite) {
         updatedAt: new Date(),
       }),
     }).where(eq(document.id, input.documentId));
+    if (input.actorId && row.contentMd !== input.contentMd) {
+      await recordDocumentVersion(tx, {
+        documentId: input.documentId, title: row.title,
+        contentMd: input.contentMd, updatedBy: input.actorId,
+      });
+    }
     return { revision: revision(input) };
   });
 }

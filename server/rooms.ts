@@ -60,6 +60,7 @@ export function createRoomServer(options: {
 
   return new Server<CollabTicketPayload>({
     port: options.port,
+    address: options.port === 0 ? "127.0.0.1" : undefined,
     quiet: true,
     stopOnSignals: options.stopOnSignals ?? true,
     debounce: options.debounce ?? 900,
@@ -75,13 +76,13 @@ export function createRoomServer(options: {
     async beforeHandleAwareness({ states, context, connection, document }) {
       if (!context || !connection) return;
       for (const [id, state] of states) {
-        if (document.awareness.getStates().has(id) && !document.getClients(connection).has(id)) {
+        // The decoder also creates an empty scratch awareness state. Ignore
+        // that entry and disallow changes to another connection's presence.
+        if (!state?.user || (document.awareness.getStates().has(id) && !document.getClients(connection).has(id))) {
           states.delete(id);
           continue;
         }
-        if (state) {
-          state.user = { id: context.uid, name: context.name, color: presenceColor(context.uid) };
-        }
+        state.user = { id: context.uid, name: context.name, color: presenceColor(context.uid) };
       }
     },
 

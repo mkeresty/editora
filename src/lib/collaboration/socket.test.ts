@@ -1,0 +1,100 @@
+import { HocuspocusProvider } from "@hocuspocus/provider";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { createRoomServer } from "../../../server/rooms";
+import { captureRoom } from "./room";
+import { createCollabTicket } from "./ticket";
+
+const secret = "isolated-test-service-secret";
+const name = crypto.randomUUID();
+const clients: HocuspocusProvider[] = [];
+let service: ReturnType<typeof createRoomServer>;
+
+async function start() {
+  service = createRoomServer({
+    port: 0, secret, appUrl: "http://127.0.0.1", debounce: 20,
+    retryMs: 60, stopOnSignals: false,
+  });
+  await service.listen();
+}
+
+async function connect(uid: string, canWrite = true) {
+  const token = await createCollabTicket({ doc: name, uid, name: uid, secret, canWrite });
+  const messages: string[] = [];
+  const provider = new HocuspocusProvider({
+    name, token, url: service.webSocketURL,
+    onStateless: ({ payload }) => messages.push(JSON.parse(payload).type),
+  });
+  clients.push(provider);
+  provider.setAwarenessField("user", { name: "unverified display name", color: "red" });
+  await vi.waitFor(() => expect(provider.isSynced).toBe(true));
+  return { provider, messages };
+}
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    client.destroy();
+    client.document.destroy();
+  }
+  await service.destroy();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Hocuspocus room protocol", () => {
+  it("seeds once, protects viewer sockets and resumes across server restarts", async () => {
+    let stored = { contentMd: "# Original", ydocState: null as string | null, revision: "0" };
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, request: RequestInit) => {
+      if (request.method === "GET") return Response.json(stored);
+      const body = JSON.parse(String(request.body));
+      writes.push(body.actorId);
+      stored = { contentMd: body.contentMd, ydocState: body.ydocState, revision: String(writes.length) };
+      return Response.json({ revision: stored.revision });
+    }));
+    await start();
+    const [writer, viewer] = await Promise.all([connect("editor"), connect("reader", false)]);
+    expect(writes).toEqual([null]);
+    expect(viewer.provider.authorizedScope).toBe("readonly");
+    expect(captureRoom(writer.provider.document).contentMd).toBe("# Original");
+    const peers = () => Array.from(writer.provider.awareness?.getStates().values() ?? []);
+    await vi.waitFor(() => expect(peers().some((state) => state.user?.name === "reader")).toBe(true));
+    viewer.provider.document.getMap("viewer").set("cannot", "write");
+    // An awareness update follows the unauthorized change on the same socket.
+    viewer.provider.setAwarenessField("check", true);
+    await vi.waitFor(() => expect(peers().some((state) => state.check)).toBe(true));
+    expect(writer.provider.document.getMap("viewer").size).toBe(0);
+    const fragment = writer.provider.document.getXmlFragment("default");
+    const paragraph = new Y.XmlElement("paragraph");
+    fragment.push([paragraph]);
+    paragraph.push([new Y.XmlText("Another paragraph")]);
+    await vi.waitFor(() => expect(stored.contentMd).toBe("# Original\n\nAnother paragraph"));
+    expect(writes).toEqual([null, "editor"]);
+    const before = captureRoom(writer.provider.document);
+    for (const client of clients.splice(0)) {
+      client.destroy();
+      client.document.destroy();
+    }
+    await service.destroy();
+    await start();
+    const resumed = await connect("editor");
+    expect(captureRoom(resumed.provider.document)).toEqual(before);
+    expect(writes).toEqual([null, "editor"]);
+  });
+
+  it("reports failed writes and retries the original snapshot before acknowledging it", async () => {
+    const writes: string[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, request: RequestInit) => {
+      if (request.method === "GET") return Response.json({ contentMd: "", ydocState: null, revision: "0" });
+      writes.push(String(request.body));
+      if (writes.length === 2) return new Response(null, { status: 503 });
+      return Response.json({ revision: String(writes.length) });
+    }));
+    await start();
+    const { provider, messages } = await connect("writer");
+    provider.document.getMap("test").set("key", "value");
+    await vi.waitFor(() => expect(messages).toEqual(["saved", "save-error", "saved"]));
+    expect(writes[1]).toEqual(writes[2]);
+  });
+});
