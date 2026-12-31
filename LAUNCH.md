@@ -1,0 +1,54 @@
+# Editorial.sh launch
+
+**Multiplayer is a P0 release gate.** Two independent writers must be able to join, edit, disconnect, resume and recover the same Markdown. A viewer must be able to follow along without acquiring edit rights. Shipping the editor alone does not meet this bar.
+
+This is the implementation tracker for the Native repository. The launch discussion calls the product Editorial.sh. The app, production cookie configuration and deployment notes use Editora and editora.sh. Keep the production identity intact until the public host and OAuth configuration are confirmed together.
+
+## Baseline audit · 2026-12-30 · 8265a12
+
+- Next App Router, Neon Auth, Drizzle migrations, personal provisioning, document and collection CRUD, rich and source Markdown editing, export, shortcuts and a palette exist. The README still describes an earlier foundation build.
+- The workspace switcher renders inert entries. The layout, creation actions and recents disagree about which workspace is active. Join links mutate on GET. Regeneration is available to every member, and concurrent requests can issue multiple links.
+- Several mutation helpers ignore a null document lookup, and a folder ID can cross workspace boundaries. The schema has no viewer. The editor Share control has no working invitation flow.
+- The Hocuspocus runtime exists. Two clients can seed a cold room twice. Failed loads open empty rooms. Independent browser Markdown writes and server binary snapshots can commit different revisions. A dropped socket can leave the editor bound to a destroyed provider. Presence names are supplied by browsers.
+- The multiplayer test can silently skip, signs up against a hosted service, and covers sequential edits only. The initial 110 unit tests pass. No local Docker or PostgreSQL executable was available.
+- The document_version table is unused. Palette matching is local and title-only. No discussion, GitHub publishing, AI review, activity or guest data model exists. See [architecture](ARCHITECTURE.md) and [original spec](TASK.md) for scope and tradeoffs.
+
+## Implementation tickets
+
+Each row defines its acceptance tests. Dependencies refer to the interfaces below for parallel development and to completed checks before closing a ticket.
+
+| Ticket | Priority | State | Depends on | Acceptance criteria |
+| --- | --- | --- | --- | --- |
+| ARCH-1 Shared contract | P0 | Done | — | Record role, room, persistence and navigation contracts before implementation. Assign disjoint worktrees. |
+| ACL-1 Access boundary | P0 | In progress | ARCH-1 | Add viewer migration. Reject foreign or missing document and folder IDs and all viewer mutations. Demonstrate owner and editor success against PostgreSQL. |
+| SHARE-1 Invitations | P0 | In progress | ACL-1 | Only owners issue or rotate editor and viewer links. Concurrent requests agree. Rotated links fail and existing roles survive redemption. |
+| WS-1 Shared workspaces | P0 | In progress | ACL-1, SHARE-1 | Explicitly join and switch. Deep links, tree, recents and creations target the displayed workspace. Reload preserves the selection. Hide viewer write commands. |
+| MP-1 Realtime client | P0 | In progress | ARCH-1, MP-2 | Show authenticated peers and selections, bind once after sync, reconnect with pending edits, expose failures and retry. Show saved only for durable changes. |
+| MP-2 Room authority | P0 | In progress | ARCH-1, ACL-1 | Signed document tickets enforce read-only sockets. Seed once before sync. Fail closed on cold-load errors. Atomically persist Yjs and Markdown, acknowledge only committed snapshots and recover after storage errors. |
+| ED-1 Editor integrity | P0 | In progress | MP-1, MP-2 | Guard source drafts against peer edits, prevent stale title and body overwrites, provide member-only copy link, keep solo shortcuts and export. |
+| QA-1 Launch suite | P0 | In progress | ACL-1, WS-1, MP-1, MP-2, ED-1 | Run mandatory concurrent writer, presence, viewer, denied access, recovery, persistence and navigation checks against isolated services. Gate CI on schema, unit, browser, lint, types and production build. |
+| OPS-1 Release preparation | P0 | Open | QA-1 | Document service setup, compatible rollout and rollback. Remove temporary OAuth debug tracing. Verify migration replay and production build without production secrets. |
+| OPS-2 Staging verification | P0 | Pending environment | OPS-1 | Verify real Neon login, OAuth redirect and signed cookies on the approved host. Run cold-start, connection loss and restore checks in staging with service logs and alerts. |
+| SEARCH-1 Discovery | P1 | Open | WS-1 | Keyboard palette returns scoped title and content matches with bounded results. Ignore stale replies and exclude other workspaces. |
+| HIST-1 Revisions | P1 | Open | ACL-1, MP-2 | Save meaningful attributed versions and list them in order. Preserve prior versions and prevent duplicate numbers on concurrent saves. |
+| HIST-2 Review and restore | P1 | Open | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
+| TALK-1 Discussions | P1 | Open | ACL-1, MP-1 | Persist anchored threads, replies and resolution across concurrent edits. Restrict read and write to appropriate roles. |
+| TALK-2 Mentions | P1 | Open | TALK-1 | Resolve workspace identities, notify once per mention and exclude users who lost access. |
+| GIT-1 Repository import | P1 | Open | ACL-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
+| GIT-2 Publishing | P1 | Open | GIT-1, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
+| AI-1 Suggestions | P1 | Open | HIST-2, MP-1 | Identify an agent separately, constrain scope, present proposed changes and apply only approved edits with attribution. |
+| ACT-1 Activity | P2 | Open | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
+| GUEST-1 Guest access | P2 | Open | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
+
+## Shared interfaces and decisions
+
+- Roles belong to workspace membership. Owners manage invitations. Owners and members edit. Viewers read and receive presence. A copied document URL grants no additional access. Join requires authenticated confirmation.
+- The active workspace cookie is a preference. Resolve it against memberships and use explicit workspace IDs for creates. Document deep links derive scope from a membership-checked lookup.
+- One Hocuspocus process owns each document UUID. A signed, short-lived room ticket includes identity and write capability. Presence uses that identity. Markdown remains portable at rest. In realtime mode the server alone seeds the default Yjs fragment and commits its Markdown and binary state together. Title writes are separate. Solo body saves invalidate the binary state.
+- The server sends a stateless saved message carrying base64 Y.encodeSnapshot, including deletions, only after durable storage, and save-error on failure. Reconnects retain the local Y.Doc. A failed bootstrap must never become a blank editable document.
+- Integration branch is codex/editorial-launch. The access, workspace and realtime branches use separate Git worktrees. Shared API and editor changes are reviewed at integration. No production migrations, publishing or external messages are part of local verification.
+
+## Progress and blockers
+
+- 2026-12-30 — Recovered the launch discussion, audited the baseline and assigned three parallel worktrees. Integrated the additive viewer migration and permission predicates. Started disposable loopback PostgreSQL for migrations and regression tests.
+- Staging credentials and the public domain transition have not been verified. Hosted OAuth and production deployment remain separate release checks.
