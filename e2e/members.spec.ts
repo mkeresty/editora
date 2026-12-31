@@ -55,6 +55,15 @@ test("owners can downgrade, restore and remove access from the invite dialog", a
   await menu.click();
   await page.getByRole("menuitem", { name: "Remove access" }).click();
   await confirm.getByRole("button", { name: "Remove access" }).click();
+  // While the modal is open the roster is inert. Its inaccessible buttons
+  // cannot establish that the removal has committed on the server.
+  await expect(
+    page.getByText("Workspace access removed.", { exact: true }),
+  ).toBeVisible();
+  await expect(confirm).toBeHidden();
+  await expect(
+    page.getByRole("region", { name: "Workspace members" }),
+  ).toBeVisible();
   await expect(menu).toHaveCount(0);
   const denied = await member.request.post("/api/collab/ticket", {
     data: { documentId },
