@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GitHubImportError } from "@/lib/github/import";
-import { disconnectGithub, importGithubAction } from "./actions";
+import {
+  disconnectGithub,
+  importGithubAction,
+  publishGithubAction,
+} from "./actions";
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn<() => Promise<{ userId: string }>>(),
@@ -9,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   token: vi.fn<typeof import("@/lib/github/auth").getGithubToken>(),
   clear: vi.fn<typeof import("@/lib/github/auth").clearGithubToken>(),
   read: vi.fn<typeof import("@/lib/github/import").readGithubMarkdown>(),
+  publish: vi.fn<typeof import("@/lib/github/source").publishRepositoryFile>(),
   store: vi.fn<typeof import("@/lib/github/source").importRepositoryFile>(),
   redirect: vi.fn<(path: string) => never>(),
 }));
@@ -28,6 +34,7 @@ vi.mock("@/lib/github/import", async (original) => ({
 vi.mock("@/lib/github/source", () => ({
   canImportRepository: mocks.canImport,
   importRepositoryFile: mocks.store,
+  publishRepositoryFile: mocks.publish,
 }));
 
 const userId = "authenticated-owner";
@@ -220,5 +227,70 @@ describe("GitHub import actions", () => {
     expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith("/app");
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.store).not.toHaveBeenCalled();
+  });
+});
+
+describe("publisher form boundaries", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("only offers approval after independent authorization and a reviewable diff", async () => {
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+    mocks.store.mockResolvedValue({
+      created: false,
+      documentId,
+      title: "Guide",
+      local: "Edited",
+      upstreamChanged: false,
+    });
+    mocks.token.mockResolvedValueOnce(token).mockResolvedValueOnce(null);
+    expect(await submit()).not.toHaveProperty("review");
+    mocks.token
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce("writer-credential");
+    const result = await submit();
+    expect(result).toMatchObject({
+      review: {
+        repository: file.repository,
+        path: file.path,
+        branch: file.branch,
+        commitSha: file.commitSha,
+        receipt: expect.stringMatching(/^ed1:/),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("writer-credential");
+    expect(mocks.token).toHaveBeenLastCalledWith(userId, workspaceId, true);
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit approval and uses only the publisher cookie", async () => {
+    const form = new FormData();
+    form.set("receipt", "sealed");
+    form.set("token", "ignored");
+    form.set("contentMd", "ignored");
+    const publish = () => publishGithubAction(workspaceId, null, form);
+    expect(await publish()).toMatchObject({
+      error: expect.stringMatching(/approve/),
+    });
+    expect(mocks.token).not.toHaveBeenCalled();
+    form.set("approve", "yes");
+    mocks.token.mockResolvedValueOnce(null);
+    expect(await publish()).toMatchObject({
+      error: expect.stringMatching(/Reconnect/),
+    });
+    expect(mocks.publish).not.toHaveBeenCalled();
+    mocks.token.mockResolvedValueOnce("writer");
+    mocks.publish.mockResolvedValueOnce(file.commitSha);
+    expect(await publish()).toEqual({ commit: file.commitSha });
+    expect(mocks.token).toHaveBeenLastCalledWith(userId, workspaceId, true);
+    expect(mocks.publish).toHaveBeenCalledExactlyOnceWith(
+      userId,
+      workspaceId,
+      "writer",
+      "sealed",
+    );
+    mocks.publish.mockRejectedValueOnce(new Error("private diagnostics"));
+    expect(await publish()).toMatchObject({
+      error: expect.stringMatching(/Check GitHub/),
+    });
   });
 });

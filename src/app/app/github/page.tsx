@@ -6,7 +6,11 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { disconnectGithub } from "@/features/github/actions";
 import { GithubImportForm } from "@/features/github/import-form";
-import { githubConfigured, getGithubToken } from "@/lib/github/auth";
+import {
+  githubConfig,
+  githubConfigured,
+  getGithubToken,
+} from "@/lib/github/auth";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 
 export default async function GithubPage({
@@ -21,6 +25,12 @@ export default async function GithubPage({
   if (!workspace && (workspaceId || error !== "authorization")) notFound();
   const connected =
     workspace && Boolean(await getGithubToken(userId, workspace.id));
+  const publishEnabled = Boolean(githubConfig(true));
+  const canPublish =
+    workspace &&
+    connected &&
+    publishEnabled &&
+    Boolean(await getGithubToken(userId, workspace.id, true));
   return (
     <main className="h-svh overflow-y-auto bg-workspace">
       <div className="mx-auto flex max-w-lg flex-col gap-6 px-6 py-12">
@@ -53,6 +63,34 @@ export default async function GithubPage({
         {workspace &&
           (connected ? (
             <>
+              {publishEnabled &&
+                (canPublish ? (
+                  <p className="text-sm">
+                    Publisher connected. Compare a linked file to review a
+                    commit. Only the saved draft can be published.
+                  </p>
+                ) : (
+                  <form
+                    method="post"
+                    action="/api/github/connect"
+                    className="flex flex-col items-start gap-3"
+                  >
+                    <p className="text-sm">
+                      Optional publishing uses a separate GitHub App with write
+                      access for up to ten minutes. You will review the changes
+                      before committing.
+                    </p>
+                    <input
+                      type="hidden"
+                      name="workspaceId"
+                      value={workspace.id}
+                    />
+                    <input type="hidden" name="purpose" value="publish" />
+                    <Button variant="outline" type="submit">
+                      Connect publisher
+                    </Button>
+                  </form>
+                ))}
               <GithubImportForm workspaceId={workspace.id} />
               <form action={disconnectGithub}>
                 <Button variant="outline" type="submit">

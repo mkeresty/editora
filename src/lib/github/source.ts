@@ -6,6 +6,9 @@ import { document, githubSource, workspaceMember } from "@/db/schema";
 import { recordDocumentVersion } from "@/lib/history/record";
 import { isUuid } from "@/lib/workspaces/access";
 
+import { checkBranch, commitReviewedDraft, openReview } from "./publish";
+import { GitHubImportError } from "./import";
+
 type ImportedFile = {
   repositoryId: string;
   repository: string;
@@ -114,5 +117,57 @@ export async function importRepositoryFile(
       blobSha: file.blobSha,
     });
     return { created: true as const, documentId: created.id };
+  });
+}
+
+// Pin the owner, source and saved document across the single bounded mutation.
+// Preparation and all GitHub reads happen before taking any database locks.
+export async function publishRepositoryFile(
+  userId: string,
+  workspaceId: string,
+  token: string,
+  receipt: string,
+) {
+  const review = openReview(userId, workspaceId, token, receipt);
+  if (!(await canImportRepository(userId, workspaceId)))
+    throw new GitHubImportError("Only the workspace owner can publish.");
+  const ref = await checkBranch(token, review);
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        identity: githubSource.identity,
+        blob: githubSource.blobSha,
+        draft: document.contentMd,
+      })
+      .from(githubSource)
+      .innerJoin(document, eq(document.id, githubSource.documentId))
+      .innerJoin(
+        workspaceMember,
+        eq(document.workspaceId, workspaceMember.workspaceId),
+      )
+      .where(
+        and(owner(userId, workspaceId), eq(document.id, review.documentId)),
+      )
+      .for("update");
+    if (
+      !row ||
+      row.blob !== review.blobSha ||
+      row.identity !==
+        JSON.stringify([
+          workspaceId,
+          review.repositoryId,
+          review.branch,
+          review.path,
+        ])
+    )
+      throw new GitHubImportError(
+        "Source or access changed. Compare the file again.",
+      );
+    const published = await commitReviewedDraft(token, review, ref, row.draft);
+    await tx
+      .update(githubSource)
+      .set({ ...published, repository: review.repository })
+      .where(eq(githubSource.documentId, review.documentId));
+    return published.commitSha;
   });
 }

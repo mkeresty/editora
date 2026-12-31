@@ -97,7 +97,7 @@ function checkInput({ repository, path, branch }: ImportInput) {
 }
 
 // Bound decompressed bytes even if Content-Length is missing or incorrect.
-async function readResponse(response: Response) {
+export async function readResponse(response: Response) {
   if (response.status !== 200 || response.redirected || !response.body) {
     await response.body?.cancel();
     if (response.status === 401)
@@ -249,12 +249,21 @@ async function lookupBlob(
       item.size <= MAX_MARKDOWN_BYTES,
       "Choose a Markdown file up to 512 KiB.",
     );
-    return { commitSha, blobSha: sha(item.sha), size: item.size };
+    return {
+      commitSha,
+      blobSha: sha(item.sha),
+      size: item.size,
+      mode: item.mode,
+    };
   }
   throw new GitHubImportError(RESPONSE_ERROR);
 }
 
-export async function readGithubMarkdown(token: string, input: ImportInput) {
+export async function readGithubMarkdown(
+  token: string,
+  input: ImportInput,
+  forPublish = false,
+) {
   try {
     const parts = checkInput(input);
     requireValue(
@@ -284,12 +293,14 @@ export async function readGithubMarkdown(token: string, input: ImportInput) {
     const branch = input.branch ?? defaultBranch;
     checkBranch(branch);
     const root = "/repos/" + repository;
-    const { commitSha, blobSha, size } = await lookupBlob(
+    const { commitSha, blobSha, size, mode } = await lookupBlob(
       get,
       root,
       branch,
       parts,
     );
+    if (forPublish && mode !== "100644")
+      throw new GitHubImportError("Publishing executable files is disabled.");
     const blob = await get(root + "/git/blobs/" + blobSha);
     requireValue(
       blob.sha === blobSha &&

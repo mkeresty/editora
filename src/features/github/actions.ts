@@ -4,8 +4,14 @@ import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { clearGithubToken, getGithubToken } from "@/lib/github/auth";
 import { GitHubImportError, readGithubMarkdown } from "@/lib/github/import";
-import { canImportRepository, importRepositoryFile } from "@/lib/github/source";
+import {
+  canImportRepository,
+  importRepositoryFile,
+  publishRepositoryFile,
+} from "@/lib/github/source";
 import { compareMarkdown, type ChangeBlock } from "@/features/history/compare";
+
+import { createReview } from "@/lib/github/publish";
 
 export type ImportState =
   | {
@@ -16,6 +22,7 @@ export type ImportState =
       title: string;
       upstreamChanged: boolean;
       changes: ChangeBlock[] | null;
+      review?: ReturnType<typeof createReview>;
     }
   | null;
 
@@ -53,11 +60,28 @@ export async function importGithubAction(
     if (!result)
       return { error: "Workspace access changed. Reload to continue." };
     if (!result.created) {
+      const changes = compareMarkdown(file.contentMd, result.local);
+      const publisher =
+        !result.upstreamChanged && changes?.length
+          ? await getGithubToken(userId, workspaceId, true)
+          : null;
       return {
         documentId: result.documentId,
         title: result.title,
         upstreamChanged: result.upstreamChanged,
-        changes: compareMarkdown(file.contentMd, result.local),
+        changes,
+        ...(publisher
+          ? {
+              review: createReview(
+                userId,
+                workspaceId,
+                result.documentId,
+                publisher,
+                file,
+                result.local,
+              ),
+            }
+          : {}),
       };
     }
     documentId = result.documentId;
@@ -70,4 +94,41 @@ export async function importGithubAction(
     };
   }
   redirect("/app/doc/" + documentId);
+}
+
+type PublishState = { error: string } | { commit: string } | null;
+
+export async function publishGithubAction(
+  workspaceId: string,
+  _previous: PublishState,
+  form: FormData,
+): Promise<PublishState> {
+  const { userId } = await getWorkspaceContext();
+  const receipt = form.get("receipt");
+  if (
+    form.getAll("approve").length !== 1 ||
+    form.get("approve") !== "yes" ||
+    form.getAll("receipt").length !== 1 ||
+    typeof receipt !== "string"
+  )
+    return { error: "Review and approve the saved draft before committing." };
+  try {
+    const publisher = await getGithubToken(userId, workspaceId, true);
+    if (!publisher)
+      return { error: "Reconnect the publisher and compare again." };
+    const commit = await publishRepositoryFile(
+      userId,
+      workspaceId,
+      publisher,
+      receipt,
+    );
+    return { commit };
+  } catch (error) {
+    return {
+      error:
+        error instanceof GitHubImportError
+          ? error.message
+          : "Could not confirm publication. Check GitHub before comparing again.",
+    };
+  }
 }

@@ -8,8 +8,10 @@ import {
 // Keep the exchange code, state, provider diagnostics and token out of every
 // redirect. Only a sealed workspace id can be used to resume the import.
 export async function GET(request: Request) {
-  const config = githubConfig();
-  const pending = await consumeGithubState(config);
+  const app = githubConfig();
+  const pending = await consumeGithubState(app);
+  const config =
+    pending && pending.clientId !== app?.clientId ? githubConfig(true) : app;
   if (!config)
     return Response.json({ error: "authorization" }, { status: 503 });
 

@@ -356,3 +356,72 @@ describe("GitHub authorization rejection", () => {
     expect(await getGithubToken(owner, workspace)).toBeNull();
   });
 });
+
+describe("separate publisher authorization", () => {
+  const publisher = "github_publisher_access";
+  function enable() {
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_ID", "writer");
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_SECRET", "writer-secret");
+  }
+  function request() {
+    return POST(
+      new Request(app + "/api/github/connect", {
+        method: "POST",
+        headers: { origin: app },
+        body: new URLSearchParams({
+          workspaceId: workspace,
+          purpose: "publish",
+        }),
+      }),
+    );
+  }
+  it("never falls back to the reader when the publisher is disabled or shares credentials", async () => {
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_ID", "");
+    expect((await request()).status).toBe(503);
+    enable();
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_ID", "mock-client");
+    expect((await request()).status).toBe(503);
+    enable();
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_SECRET", "mock-secret");
+    expect((await request()).status).toBe(503);
+    expect(mocks.store.size).toBe(0);
+  });
+  it("requires independent consent and isolates the short-lived publisher token", async () => {
+    enable();
+    await callbackRequest(await start());
+    expect(await getGithubToken(owner, workspace, true)).toBeNull();
+    const auth = location(await request());
+    expect(auth.searchParams.get("client_id")).toBe("writer");
+    const writerToken = "ghu_mockPublisher";
+    exchange.mockResolvedValueOnce(
+      Response.json({ ...valid, access_token: writerToken }),
+    );
+    await callbackRequest(
+      new URL(
+        callback + "?code=second&state=" + auth.searchParams.get("state"),
+      ),
+    );
+    expect(
+      (exchange.mock.calls[1][1]?.body as URLSearchParams).get("client_secret"),
+    ).toBe("writer-secret");
+    expect(await getGithubToken(owner, workspace)).toBe(token);
+    expect(await getGithubToken(owner, workspace, true)).toBe(writerToken);
+    const cookie = mocks.store.get(publisher)!;
+    expect(cookie.options).toMatchObject({
+      maxAge: 600,
+      httpOnly: true,
+      secure: true,
+      path: "/app/github",
+    });
+    expect(cookie.value).not.toContain(writerToken);
+    mocks.store.set(publisher, mocks.store.get(tokenCookie)!);
+    expect(await getGithubToken(owner, workspace, true)).toBeNull();
+    mocks.store.set(publisher, cookie);
+    vi.setSystemTime(Date.now() + 601000);
+    expect(await getGithubToken(owner, workspace, true)).toBeNull();
+    expect(await getGithubToken(owner, workspace)).toBe(token);
+    await clearGithubToken();
+    expect(mocks.store.get(publisher)?.value).toBe("");
+    expect(mocks.store.get(tokenCookie)?.value).toBe("");
+  });
+});

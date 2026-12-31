@@ -10,15 +10,20 @@ function denied(status: number) {
 }
 
 export async function POST(request: Request) {
-  const config = githubConfig();
-  if (!config) return denied(503);
+  const app = githubConfig();
+  if (!app) return denied(503);
   if (
-    request.headers.get("origin") !== config.callback.origin ||
-    new URL(request.url).origin !== config.callback.origin
+    request.headers.get("origin") !== app.callback.origin ||
+    new URL(request.url).origin !== app.callback.origin
   )
     return denied(403);
 
   const form = await request.formData().catch(() => null);
+  const purposes = form?.getAll("purpose") ?? [];
+  if (purposes.length > 1 || (purposes.length && purposes[0] !== "publish"))
+    return denied(400);
+  const config = purposes.length ? githubConfig(true) : app;
+  if (!config) return denied(503);
   const ids = form?.getAll("workspaceId");
   if (!ids || ids.length !== 1 || !isUuid(ids[0])) return denied(400);
   try {

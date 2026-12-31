@@ -7,10 +7,11 @@ import { isUuid } from "@/lib/workspaces/access";
 import { canImportRepository } from "./source";
 
 const TOKEN = "github_user_access";
+const PUBLISH_TOKEN = "github_publisher_access";
 const STATE = "github_oauth_state";
 const CALLBACK_PATH = "/api/github/callback";
 
-export function githubConfig() {
+export function githubConfig(publishing = false) {
   const clientId = process.env.GITHUB_APP_CLIENT_ID;
   const secret = process.env.GITHUB_APP_CLIENT_SECRET;
   const raw = process.env.GITHUB_APP_CALLBACK_URL;
@@ -41,7 +42,14 @@ export function githubConfig() {
   } catch {
     return null;
   }
-  return { clientId, secret, callback };
+  if (publishing) {
+    const id = process.env.GITHUB_PUBLISH_CLIENT_ID;
+    const key = process.env.GITHUB_PUBLISH_CLIENT_SECRET;
+    if (!id || !key || /\s/.test(id + key) || id === clientId || key === secret)
+      return null;
+    return { clientId: id, secret: key, callback, publishing };
+  }
+  return { clientId, secret, callback, publishing };
 }
 
 type Config = NonNullable<ReturnType<typeof githubConfig>>;
@@ -84,11 +92,12 @@ function options(name: string, maxAge: number, config: Config | null) {
 }
 
 function field(name: string) {
+  if (name === PUBLISH_TOKEN) return "github.publish_token";
   return name === STATE ? "github.oauth_state" : "github.access_token";
 }
 
 async function seal(
-  name: typeof STATE | typeof TOKEN,
+  name: typeof STATE | typeof TOKEN | typeof PUBLISH_TOKEN,
   config: Config,
   owner: Owner,
   data: Pending | Access,
@@ -106,7 +115,7 @@ async function seal(
 }
 
 async function read<T extends Pending | Access>(
-  name: typeof STATE | typeof TOKEN,
+  name: typeof STATE | typeof TOKEN | typeof PUBLISH_TOKEN,
   config: Config,
 ) {
   const value = (await cookies()).get(name)?.value;
@@ -137,7 +146,13 @@ export async function setGithubState(
 }
 
 export async function consumeGithubState(config: Config | null) {
-  const pending = config && (await read<Pending>(STATE, config));
+  // One in-flight OAuth challenge per browser. Its sealed client ID selects
+  // the exchange credentials, never a query parameter from the callback.
+  const publisher = githubConfig(true);
+  const pending =
+    config &&
+    ((await read<Pending>(STATE, config)) ??
+      (publisher && (await read<Pending>(STATE, publisher))));
   (await cookies()).set(STATE, "", options(STATE, 0, config));
   return pending;
 }
@@ -148,16 +163,21 @@ export async function setGithubToken(
   token: string,
   ttl: number,
 ) {
-  await seal(TOKEN, config, owner, { token }, Math.min(30 * 60, ttl));
+  if (config.publishing) {
+    await seal(PUBLISH_TOKEN, config, owner, { token }, Math.min(10 * 60, ttl));
+  } else {
+    await seal(TOKEN, config, owner, { token }, Math.min(30 * 60, ttl));
+  }
 }
 
 export async function getGithubToken(
   userId: string,
   workspaceId: string,
+  publishing = false,
 ): Promise<string | null> {
-  const config = githubConfig();
+  const config = githubConfig(publishing);
   if (!config) return null;
-  const access = await read<Access>(TOKEN, config);
+  const access = await read<Access>(publishing ? PUBLISH_TOKEN : TOKEN, config);
   if (!access || access.userId !== userId || access.workspaceId !== workspaceId)
     return null;
   // A role change, sign-out or new login invalidates a copied cookie even
@@ -173,5 +193,7 @@ export async function getGithubToken(
 }
 
 export async function clearGithubToken(): Promise<void> {
-  (await cookies()).set(TOKEN, "", options(TOKEN, 0, githubConfig()));
+  const jar = await cookies();
+  for (const name of [TOKEN, PUBLISH_TOKEN, STATE])
+    jar.set(name, "", options(name, 0, githubConfig()));
 }
