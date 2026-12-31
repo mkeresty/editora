@@ -4,11 +4,18 @@ import { FileUpIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { importMarkdownAction } from "./import-action";
 import { markdownFileError } from "./markdown-file";
 
-export function ImportMarkdown({ workspaceId }: { workspaceId: string }) {
+export function ImportMarkdown({
+  workspaceId,
+  trigger = "menu",
+}: {
+  workspaceId: string;
+  trigger?: "menu" | "button";
+}) {
   const router = useRouter();
 
   async function upload(file: File) {
@@ -49,6 +56,15 @@ export function ImportMarkdown({ workspaceId }: { workspaceId: string }) {
     };
     document.body.append(input);
     input.click();
+  }
+
+  if (trigger === "button") {
+    return (
+      <Button variant="outline" onClick={chooseFile}>
+        <FileUpIcon data-icon="inline-start" />
+        Import Markdown
+      </Button>
+    );
   }
 
   return (

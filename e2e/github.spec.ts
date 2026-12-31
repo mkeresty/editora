@@ -9,8 +9,10 @@ test("owners can start repository authorization without exposing a secret or sen
     "Requires the local GitHub App configuration",
   );
   await signUp(page, "Repository Owner");
-  await page.getByRole("button", { name: "Switch workspace" }).click();
-  await page.getByRole("menuitem", { name: "Import from GitHub" }).click();
+  await page.getByRole("link", { name: "Import from GitHub" }).click();
+  await expect(
+    page.getByText(/autosaves only to this workspace/),
+  ).toContainText("approve a commit to the selected branch");
   await expect(
     page.getByText(/including people without repository access/),
   ).toBeVisible();

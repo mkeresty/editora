@@ -43,18 +43,26 @@ export default async function GithubPage({
         >
           Back to workspace
         </Link>
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           <GitBranchIcon className="size-6" />
           <h1 className="font-heading text-2xl font-semibold tracking-tight">
             Import from GitHub
           </h1>
           {workspace && (
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Everyone in <strong>{workspace.name}</strong> will be able to read
-              the imported copy, including people without repository access.
-              Edits stay in this workspace. Importing the same file again shows
-              a comparison.
-            </p>
+            <>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Everyone in <strong>{workspace.name}</strong> will be able to
+                read the imported copy, including people without repository
+                access.
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Editora autosaves only to this workspace. Import the same file
+                again to compare changes without replacing either copy.{" "}
+                {publishEnabled
+                  ? "To update GitHub, connect the publisher, review the changes and approve a commit to the selected branch."
+                  : "This connection can only read files from GitHub."}
+              </p>
+            </>
           )}
         </div>
         {error === "authorization" && (
@@ -105,7 +113,7 @@ export default async function GithubPage({
             <form
               action="/api/github/connect"
               method="post"
-              className="space-y-4"
+              className="flex flex-col items-start gap-4"
             >
               <p className="text-sm">
                 Install the GitHub App on the repository first. Authorize read
