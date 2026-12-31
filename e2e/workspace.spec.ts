@@ -73,6 +73,11 @@ test("membership, workspace switching, deep links and content search stay in sco
     await expect(owner.locator('[data-slot="sidebar"]')).toContainText(
       "Shared appendix",
     );
+    // The sidebar streams in before the editor. Wait for the original room
+    // to reconnect and show the saved content after the workspace changed.
+    const restored = owner.locator(".tiptap-prose");
+    await expect(restored).toBeEditable();
+    await expect(restored).toContainText("A zircon compass points north.");
   } finally {
     await owner.close();
   }
