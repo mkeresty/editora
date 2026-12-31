@@ -60,6 +60,7 @@ import {
   useCommandPalette,
 } from "@/features/command-palette/command-palette-provider";
 import { CommandPalette } from "@/features/command-palette/command-palette";
+import { MentionsInbox } from "@/features/notifications/mentions-inbox";
 import { InviteDialog } from "@/features/workspace/invite-dialog";
 import { ShortcutsHelpDialog } from "@/features/command-palette/shortcuts-help-dialog";
 import { FocusModeProvider, useFocusMode } from "@/features/workspace/ui-state";
@@ -155,7 +156,11 @@ export function AppShell({
             just above the rule, the profile below it. The navigation keeps
             whatever vertical space is left over. */}
         <SidebarFooter className="mt-auto gap-0 p-0 pb-5 group-data-[collapsible=icon]:pb-4">
-          <div className="px-[22px] pb-2.5 group-data-[collapsible=icon]:px-2">
+          <div className="flex flex-col gap-1 px-[22px] pb-2.5 group-data-[collapsible=icon]:px-2">
+            <MentionsInbox
+              key={activeWorkspace.id}
+              workspaceId={activeWorkspace.id}
+            />
             <QuickMenuHint />
           </div>
           <div className="mx-[14px] h-px bg-sidebar-border group-data-[collapsible=icon]:mx-2" />
