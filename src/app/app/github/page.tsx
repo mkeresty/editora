@@ -1,4 +1,4 @@
-import { GitBranchIcon } from "lucide-react";
+import { ExternalLinkIcon, GitBranchIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { disconnectGithub } from "@/features/github/actions";
 import { GithubDirectories } from "@/features/github/directories";
+import { githubInstallationUrl } from "@/features/github/installation";
 import { getGithubSyncStates, syncAllowed } from "@/lib/github/sync";
 import { listGithubDirectories } from "@/lib/github/directories";
 import {
@@ -32,6 +33,10 @@ export default async function GithubPage({
   const connected =
     workspace && Boolean(await getGithubToken(userId, workspace.id));
   const publishEnabled = Boolean(githubConfig(true));
+  const readerUrl = githubInstallationUrl(process.env.GITHUB_APP_SLUG);
+  const publisherUrl = publishEnabled
+    ? githubInstallationUrl(process.env.GITHUB_PUBLISH_SLUG)
+    : null;
   const canPublish =
     workspace &&
     connected &&
@@ -79,6 +84,40 @@ export default async function GithubPage({
             GitHub authorization failed or expired. Start again from your
             workspace.
           </FieldError>
+        )}
+        {workspace && readerUrl && (
+          <section
+            aria-label="GitHub App setup"
+            className="flex flex-col gap-3 text-sm"
+          >
+            <h2 className="font-medium">Set up repository access</h2>
+            <p className="leading-relaxed text-muted-foreground">
+              Install the reader to import Markdown.{" "}
+              {publisherUrl && (
+                <>
+                  For two-way sync or publishing, install the publisher on the
+                  same repository to allow writes.{" "}
+                </>
+              )}
+              Choose <strong>Only select repositories</strong> on GitHub to
+              limit access to the repositories you want to use.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <InstallationLink href={readerUrl} label="Install reader" />
+              {publisherUrl && (
+                <InstallationLink
+                  href={publisherUrl}
+                  label="Install publisher"
+                />
+              )}
+            </div>
+            <p className="leading-relaxed text-muted-foreground">
+              Each link opens a new tab. Return here after installation or
+              organization approval and choose{" "}
+              <strong>{connected ? "Connect folder" : "Connect GitHub"}</strong>
+              .
+            </p>
+          </section>
         )}
         {workspace && (connected || syncStates.length > 0) && (
           <GithubDirectories
@@ -154,8 +193,10 @@ export default async function GithubPage({
               className="flex flex-col items-start gap-4"
             >
               <p className="text-sm">
-                Install the GitHub App on the repository first. Authorize read
-                access for this browser session for up to 30 minutes.
+                {!readerUrl &&
+                  "Install the GitHub App on the repository first. "}
+                Authorize read access for this browser session for up to 30
+                minutes.
               </p>
               <input type="hidden" name="workspaceId" value={workspace.id} />
               <Button type="submit">Connect GitHub</Button>
@@ -163,5 +204,18 @@ export default async function GithubPage({
           ))}
       </div>
     </main>
+  );
+}
+
+function InstallationLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Button
+      variant="outline"
+      nativeButton={false}
+      render={<a href={href} target="_blank" rel="noopener noreferrer" />}
+    >
+      {label}
+      <ExternalLinkIcon data-icon="inline-end" />
+    </Button>
   );
 }
