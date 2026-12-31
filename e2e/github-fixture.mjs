@@ -14,8 +14,8 @@ if (
 
 const original = globalThis.fetch;
 const reader = "ghu_fixture_reader";
+const otherReader = "ghu_other_reader";
 const writer = "ghu_fixture_writer";
-const repo = "fixtures/handbook";
 const path = "guide.md";
 const reject = () =>
   Response.json({ error: "Unsupported fixture request" }, { status: 403 });
@@ -64,18 +64,20 @@ globalThis.fetch = async function (input, options) {
     const code = createHash("sha256")
       .update(body.get("code_verifier") ?? "")
       .digest("base64url");
+    // Separate user grants can list different repositories in the same org.
+    const other = !publisher && body.get("code") === "other-" + code;
     if (
       (!publisher && body.get("client_id") !== "fixture-client") ||
       body.get("client_secret") !==
         (publisher ? "fixture-publisher-secret" : "fixture-secret") ||
-      body.get("code") !== code ||
+      (!other && body.get("code") !== code) ||
       body.get("redirect_uri") !== process.env.GITHUB_APP_CALLBACK_URL
     )
       return reject();
     // Separate browser projects share one Next server during --browser=all.
     if (!publisher) synced = initialSyncFiles();
     return Response.json({
-      access_token: publisher ? writer : reader,
+      access_token: publisher ? writer : other ? otherReader : reader,
       token_type: "bearer",
       expires_in: 1800,
       refresh_token: "ghr_fixture",
@@ -84,7 +86,9 @@ globalThis.fetch = async function (input, options) {
   }
   if (url.origin !== "https://api.github.com") return reject();
   const bearer = request.headers.get("authorization");
-  if (bearer !== "Bearer " + reader && bearer !== "Bearer " + writer)
+  const other = bearer === "Bearer " + otherReader;
+  const repo = other ? "fixtures/reference" : "fixtures/handbook";
+  if (!other && bearer !== "Bearer " + reader && bearer !== "Bearer " + writer)
     return reject();
   if (request.method === "GET") {
     switch (url.pathname) {
@@ -106,7 +110,7 @@ globalThis.fetch = async function (input, options) {
           total_count: 1,
           repositories: [
             {
-              id: 301,
+              id: other ? 302 : 301,
               full_name: repo,
               default_branch: "main",
               permissions: { push: bearer === "Bearer " + writer },

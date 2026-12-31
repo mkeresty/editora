@@ -90,7 +90,10 @@ export default defineConfig({
             ...(!hosted
               ? {
                   NODE_OPTIONS: "--import=./e2e/github-fixture.mjs",
-                  GITHUB_SYNC_REPOSITORIES: "fixtures/handbook",
+                  GITHUB_SYNC_REPOSITORIES: "*",
+                  GITHUB_WORKSPACE_IDS: "*",
+                  GITHUB_APP_SLUG: "fixture-reader",
+                  GITHUB_PUBLISH_SLUG: "fixture-publisher",
                   GITHUB_PUBLISH_CLIENT_ID: "fixture-publisher",
                   GITHUB_PUBLISH_CLIENT_SECRET: "fixture-publisher-secret",
                   GITHUB_APP_CLIENT_ID: "fixture-client",

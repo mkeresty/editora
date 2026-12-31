@@ -17,6 +17,17 @@ test("owners can start repository authorization without exposing a secret or sen
   await expect(
     page.getByText(/including people without repository access/),
   ).toBeVisible();
+  for (const app of ["reader", "publisher"]) {
+    const install = page.getByRole("link", {
+      name: "Install " + app,
+      exact: true,
+    });
+    await expect(install).toBeVisible();
+    await expect(install).toHaveAttribute(
+      "href",
+      "https://github.com/apps/fixture-" + app + "/installations/new",
+    );
+  }
   const workspace = new URL(page.url()).searchParams.get("workspaceId");
   expect(workspace).toBeTruthy();
   let authorization = "";
@@ -61,7 +72,10 @@ test("anonymous document links retain their local destination through sign-in", 
   expect(new URL(page.url()).searchParams.get("next")).toBe(path);
 });
 
-async function githubFixture(page: Page) {
+async function githubFixture(
+  page: Page,
+  account: "primary" | "other" = "primary",
+) {
   test.skip(
     process.env.E2E_HOSTED_AUTH === "1" ||
       process.env.E2E_EXTERNAL_SERVER === "1",
@@ -82,7 +96,11 @@ async function githubFixture(page: Page) {
     const callback = new URL(auth.searchParams.get("redirect_uri")!);
     expect(callback.origin).toBe(new URL(page.url()).origin);
     callback.searchParams.set("state", auth.searchParams.get("state")!);
-    callback.searchParams.set("code", auth.searchParams.get("code_challenge")!);
+    const prefix = account === "other" ? "other-" : "";
+    callback.searchParams.set(
+      "code",
+      prefix + auth.searchParams.get("code_challenge")!,
+    );
     await route.fulfill({
       response: start,
       headers: { ...start.headers(), location: callback.href },
@@ -91,6 +109,82 @@ async function githubFixture(page: Page) {
 
   return clients;
 }
+
+test("public GitHub access keeps independent workspace owners and repository grants isolated", async ({
+  page,
+  browser,
+}) => {
+  await githubFixture(page);
+  const other = await browser.newPage();
+  try {
+    await githubFixture(other, "other");
+    async function connect(owner: Page, name: string) {
+      await signUp(owner, name);
+      await owner.getByRole("link", { name: "Import from GitHub" }).click();
+      await owner.getByRole("button", { name: "Connect GitHub" }).click();
+      await owner
+        .getByRole("button", { name: "Connect folder", exact: true })
+        .click();
+      await owner.getByLabel("Collection name").fill(name);
+      await owner.getByLabel("Directory path").fill("docs");
+      return new URL(owner.url()).searchParams.get("workspaceId")!;
+    }
+    const primaryId = await connect(page, "Handbook owner");
+    const otherId = await connect(other, "Reference owner");
+    expect(primaryId).toBeTruthy();
+    expect(otherId).toBeTruthy();
+    expect(primaryId).not.toBe(otherId);
+    async function browse(owner: Page, repository: string) {
+      await owner.getByLabel("GitHub repository").fill(repository);
+      await owner.getByRole("button", { name: "Connect and browse" }).click();
+    }
+    await browse(page, "fixtures/handbook");
+    await expect(
+      page.getByRole("checkbox", { name: "Allow automatic two-way sync" }),
+    ).toBeVisible();
+    const folderId = await page
+      .getByLabel("Connected folder", { exact: true })
+      .inputValue();
+    // A valid second session cannot consent on behalf of the first workspace.
+    const denied = await other.request.post("/api/github/connect", {
+      headers: { origin: new URL(other.url()).origin },
+      form: {
+        workspaceId: primaryId,
+        folderId,
+        purpose: "sync",
+        approveSync: "yes",
+      },
+      maxRedirects: 0,
+    });
+    expect(denied.status()).toBe(403);
+    await browse(other, "fixtures/handbook");
+    await expect(
+      other.getByText(/GitHub App is installed and can read this repository/),
+    ).toBeVisible();
+    await expect(
+      other.getByLabel("Connected folder", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      other.getByRole("button", { name: "Authorize automatic sync" }),
+    ).toHaveCount(0);
+    await browse(other, "fixtures/reference");
+    await expect(
+      other.getByRole("checkbox", { name: "Allow automatic two-way sync" }),
+    ).toBeVisible();
+    await other.reload();
+    const options = other
+      .getByLabel("Connected folder", { exact: true })
+      .locator("option");
+    await expect(options).toHaveCount(1);
+    await expect(options).toContainText("fixtures/reference");
+    await page.reload();
+    await expect(
+      page.getByLabel("Connected folder", { exact: true }).locator("option"),
+    ).toHaveText([/fixtures\/handbook/]);
+  } finally {
+    await other.close();
+  }
+});
 
 test("a linked draft requires a separate publisher, current diff and explicit approval", async ({
   page,
