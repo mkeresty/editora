@@ -39,7 +39,7 @@ export default async function JoinWorkspacePage({
             action={joinWorkspaceAction.bind(null, token)}
             className="flex gap-2"
           >
-            <Button variant="outline" render={<Link href="/app" />}>
+            <Button variant="outline" nativeButton={false} render={<Link href="/app" />}>
               Cancel
             </Button>
             <Button type="submit">
@@ -58,7 +58,7 @@ export default async function JoinWorkspacePage({
               Ask the workspace owner for a fresh link and try again.
             </p>
           </div>
-          <Button render={<Link href="/app" />}>Go to your workspace</Button>
+          <Button nativeButton={false} render={<Link href="/app" />}>Go to your workspace</Button>
         </>
       )}
     </main>

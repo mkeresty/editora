@@ -17,7 +17,9 @@ export function getAuth(): NeonAuth {
   // returns them after the OAuth callback. Preview and local deployments keep
   // host-only cookies for their own ephemeral domains.
   const cookieDomain =
-    process.env.VERCEL_ENV === "production" ? "editora.sh" : undefined;
+    process.env.VERCEL_ENV === "production"
+      ? process.env.NEON_AUTH_COOKIE_DOMAIN || "editora.sh"
+      : undefined;
   if (!baseUrl || !cookieSecret) {
     throw new Error(
       "Neon Auth is not configured. Set NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET.",
@@ -30,9 +32,7 @@ export function getAuth(): NeonAuth {
       secret: cookieSecret,
       ...(cookieDomain ? { domain: cookieDomain } : {}),
     },
-    // Temporary production diagnostics for the OAuth session handoff. Neon
-    // logs request paths and upstream statuses, not credentials or tokens.
-    logLevel: "debug",
+    logLevel: "warn",
   });
   return auth;
 }

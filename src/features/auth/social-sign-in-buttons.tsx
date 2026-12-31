@@ -28,6 +28,7 @@ export function SocialSignInButtons() {
       <Button
         variant="outline"
         className="w-full"
+        nativeButton={false}
         render={<a href={oauthStartUrl("github", next)} />}
       >
         <GitHubMark data-icon="inline-start" />
@@ -36,6 +37,7 @@ export function SocialSignInButtons() {
       <Button
         variant="outline"
         className="w-full"
+        nativeButton={false}
         render={<a href={oauthStartUrl("google", next)} />}
       >
         <GoogleMark data-icon="inline-start" />
