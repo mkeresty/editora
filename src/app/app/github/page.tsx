@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { disconnectGithub } from "@/features/github/actions";
 import { GithubDirectories } from "@/features/github/directories";
+import { getGithubSyncStates, syncAllowed } from "@/lib/github/sync";
 import { listGithubDirectories } from "@/lib/github/directories";
 import {
   githubConfig,
@@ -36,6 +37,13 @@ export default async function GithubPage({
     connected &&
     publishEnabled &&
     Boolean(await getGithubToken(userId, workspace.id, true));
+  const syncStates = workspace
+    ? await getGithubSyncStates(userId, workspace.id)
+    : [];
+  const connections =
+    workspace && (connected || syncStates.length)
+      ? await listGithubDirectories(userId, workspace.id)
+      : [];
   return (
     <main className="h-svh overflow-y-auto bg-workspace">
       <div className="mx-auto flex max-w-lg flex-col gap-6 px-6 py-12">
@@ -58,10 +66,9 @@ export default async function GithubPage({
                 access.
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Editora autosaves only to this workspace. Import the same file
-                again to compare changes without replacing either copy.{" "}
+                By default, Editora autosaves only to this workspace.{" "}
                 {publishEnabled
-                  ? "To create or update a Markdown file, connect the publisher, review the changes and approve a commit to the selected branch."
+                  ? "Connect a folder to enable automatic two-way sync, or connect the manual publisher to review changes and approve a commit to the selected branch."
                   : "This connection can only read files from GitHub."}
               </p>
             </>
@@ -72,6 +79,36 @@ export default async function GithubPage({
             GitHub authorization failed or expired. Start again from your
             workspace.
           </FieldError>
+        )}
+        {workspace && (connected || syncStates.length > 0) && (
+          <GithubDirectories
+            key={workspace.id}
+            workspaceId={workspace.id}
+            connections={
+              connected
+                ? connections
+                : connections.filter((c) =>
+                    syncStates.some((s) => s.folderId === c.id),
+                  )
+            }
+            preferredFolderId={
+              typeof folderId === "string" ? folderId : undefined
+            }
+            syncStates={syncStates}
+            syncFolderIds={
+              publishEnabled
+                ? connections
+                    .filter((c) => syncAllowed(c.repository))
+                    .map((c) => c.id)
+                : []
+            }
+            connected={Boolean(connected)}
+            notes={
+              canPublish
+                ? await listUnlinkedNotes(userId, workspace.id)
+                : undefined
+            }
+          />
         )}
         {workspace &&
           (connected ? (
@@ -89,7 +126,7 @@ export default async function GithubPage({
                     className="flex flex-col items-start gap-3"
                   >
                     <p className="text-sm">
-                      Optional publishing uses a separate GitHub App with write
+                      Manual publishing uses a separate GitHub App with write
                       access for up to ten minutes. You will review the changes
                       before committing.
                     </p>
@@ -104,19 +141,6 @@ export default async function GithubPage({
                     </Button>
                   </form>
                 ))}
-              <GithubDirectories
-                key={workspace.id}
-                connections={await listGithubDirectories(userId, workspace.id)}
-                preferredFolderId={
-                  typeof folderId === "string" ? folderId : undefined
-                }
-                workspaceId={workspace.id}
-                notes={
-                  canPublish
-                    ? await listUnlinkedNotes(userId, workspace.id)
-                    : undefined
-                }
-              />
               <form action={disconnectGithub}>
                 <Button variant="outline" type="submit">
                   End GitHub session

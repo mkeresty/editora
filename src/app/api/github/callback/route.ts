@@ -5,6 +5,8 @@ import {
   setGithubToken,
 } from "@/lib/github/auth";
 
+import { parseSyncGrant } from "@/lib/github/sync-auth";
+
 // Keep the exchange code, state, provider diagnostics and token out of every
 // redirect. Only a sealed workspace id can be used to resume the import.
 export async function GET(request: Request) {
@@ -71,6 +73,18 @@ export async function GET(request: Request) {
     );
     if (!response.ok) return redirect();
     const data = await response.json();
+    if (pending.syncFolderId) {
+      if (!config.publishing) return redirect();
+      const { enableGithubSync } = await import("@/lib/github/sync");
+      await enableGithubSync(
+        pending.userId,
+        pending.workspaceId,
+        pending.syncFolderId,
+        parseSyncGrant(data),
+      );
+      destination.searchParams.set("folderId", pending.syncFolderId);
+      return redirect(true);
+    }
     const ttl = data.expires_in === undefined ? 1800 : data.expires_in;
     if (
       data.error ||

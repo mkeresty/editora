@@ -28,6 +28,7 @@ import {
   githubDirectoryAction,
   type DirectoryState,
 } from "./directory-actions";
+import { SyncConsent, SyncStatus, type SyncState } from "./folder-sync";
 import { GithubImportForm } from "./import-form";
 
 type Destination = { repository: string; branch: string; path: string };
@@ -35,11 +36,17 @@ type Destination = { repository: string; branch: string; path: string };
 export function GithubDirectories({
   workspaceId,
   connections,
+  connected,
+  syncStates,
+  syncFolderIds,
   preferredFolderId,
   notes,
 }: {
   workspaceId: string;
   connections: GithubDirectory[];
+  connected: boolean;
+  syncStates: SyncState[];
+  syncFolderIds: string[];
   preferredFolderId?: string;
   notes?: { id: string; title: string }[];
 }) {
@@ -53,6 +60,7 @@ export function GithubDirectories({
   const [comparison, setComparison] = useState(0);
   const singleFile = useRef<HTMLElement>(null);
   const current = connections.find((c) => c.id === folderId) ?? connections[0];
+  const sync = syncStates.find((s) => s.folderId === current?.id);
   const listing =
     result && "connection" in result && result.connection.id === current?.id
       ? result
@@ -109,20 +117,22 @@ export function GithubDirectories({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-medium">GitHub folders</h2>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            aria-expanded={connecting}
-            onClick={() => {
-              setConnecting(!connecting);
-              setConfirm(false);
-              setResult(null);
-            }}
-          >
-            <FolderGit2Icon data-icon="inline-start" />
-            {connecting ? "Cancel" : "Connect folder"}
-          </Button>
+          {connected && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              aria-expanded={connecting}
+              onClick={() => {
+                setConnecting(!connecting);
+                setConfirm(false);
+                setResult(null);
+              }}
+            >
+              <FolderGit2Icon data-icon="inline-start" />
+              {connecting ? "Cancel" : "Connect folder"}
+            </Button>
+          )}
         </div>
         {connecting ? (
           <form method="post" onSubmit={submit}>
@@ -172,8 +182,8 @@ export function GithubDirectories({
                   disabled={pending}
                 />
                 <FieldDescription>
-                  Leave blank for the repository root. You choose which Markdown
-                  files to share after connecting.
+                  Leave blank for the repository root. After connecting, choose
+                  automatic sync or select individual files.
                 </FieldDescription>
               </Field>
               <Button type="submit" disabled={pending}>
@@ -210,65 +220,82 @@ export function GithubDirectories({
                 {current.repository} · {current.branch} · /{current.directory}
               </FieldDescription>
             </Field>
-            <div className="flex flex-wrap items-center gap-2">
-              <form method="post" onSubmit={submit}>
-                <input type="hidden" name="intent" value="browse" />
-                <input type="hidden" name="folderId" value={current.id} />
-                <Button type="submit" variant="outline" disabled={pending}>
-                  {listing ? "Refresh files" : "Browse files"}
-                </Button>
-              </form>
-              {!!notes?.length && (
+            {sync ? (
+              <SyncStatus workspaceId={workspaceId} state={sync} />
+            ) : connected && syncFolderIds.includes(current.id) && !confirm ? (
+              <SyncConsent
+                key={current.id}
+                workspaceId={workspaceId}
+                connection={current}
+              />
+            ) : null}
+            {!sync && connected && (
+              <div className="flex flex-wrap items-center gap-2">
+                <form method="post" onSubmit={submit}>
+                  <input type="hidden" name="intent" value="browse" />
+                  <input type="hidden" name="folderId" value={current.id} />
+                  <Button type="submit" variant="outline" disabled={pending}>
+                    {listing ? "Refresh files" : "Browse files"}
+                  </Button>
+                </form>
+                {!!notes?.length && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => chooseFile(current)}
+                  >
+                    Publish to folder
+                  </Button>
+                )}
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   disabled={pending}
-                  onClick={() => chooseFile(current)}
+                  onClick={() => setConfirm(!confirm)}
                 >
-                  Publish to folder
+                  {confirm ? "Cancel" : "Disconnect folder"}
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={pending}
-                onClick={() => setConfirm(!confirm)}
-              >
-                {confirm ? "Cancel" : "Disconnect folder"}
-              </Button>
-            </div>
-            {confirm ? (
-              <form
-                method="post"
-                onSubmit={submit}
-                className="flex flex-col items-start gap-2"
-              >
-                <input type="hidden" name="intent" value="disconnect" />
-                <input type="hidden" name="folderId" value={current.id} />
-                <p className="text-sm">
-                  Disconnect {current.name}? Your collection, notes and
-                  individual file links will stay in Editora. GitHub files stay
-                  unchanged.
-                </p>
-                <Button variant="destructive" type="submit" disabled={pending}>
-                  Confirm disconnect
-                </Button>
-              </form>
-            ) : (
-              listing && (
-                <DirectoryFiles
-                  key={JSON.stringify([
-                    listing.connection.id,
-                    listing.commitSha,
-                    listing.imported,
-                  ])}
-                  listing={listing}
-                  pending={pending}
-                  submit={submit}
-                  compare={(path) => chooseFile(current, path)}
-                />
-              )
+              </div>
             )}
+            {!sync &&
+              connected &&
+              (confirm ? (
+                <form
+                  method="post"
+                  onSubmit={submit}
+                  className="flex flex-col items-start gap-2"
+                >
+                  <input type="hidden" name="intent" value="disconnect" />
+                  <input type="hidden" name="folderId" value={current.id} />
+                  <p className="text-sm">
+                    Disconnect {current.name}? Your collection, notes and
+                    individual file links will stay in Editora. GitHub files
+                    stay unchanged.
+                  </p>
+                  <Button
+                    variant="destructive"
+                    type="submit"
+                    disabled={pending}
+                  >
+                    Confirm disconnect
+                  </Button>
+                </form>
+              ) : (
+                listing && (
+                  <DirectoryFiles
+                    key={JSON.stringify([
+                      listing.connection.id,
+                      listing.commitSha,
+                      listing.imported,
+                    ])}
+                    listing={listing}
+                    pending={pending}
+                    submit={submit}
+                    compare={(path) => chooseFile(current, path)}
+                  />
+                )
+              ))}
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -286,22 +313,26 @@ export function GithubDirectories({
           </p>
         ) : null}
       </section>
-      <Separator />
-      <section
-        ref={singleFile}
-        tabIndex={-1}
-        className="flex min-w-0 flex-col gap-4"
-        aria-label="Single Markdown file"
-      >
-        <h2 className="font-medium">Single Markdown file</h2>
-        <GithubImportForm
-          key={initial ? comparison : "default"}
-          workspaceId={workspaceId}
-          notes={notes}
-          initial={initial}
-          newFile={Boolean(initial) && newFile}
-        />
-      </section>
+      {connected && (
+        <>
+          <Separator />
+          <section
+            ref={singleFile}
+            tabIndex={-1}
+            className="flex min-w-0 flex-col gap-4"
+            aria-label="Single Markdown file"
+          >
+            <h2 className="font-medium">Single Markdown file</h2>
+            <GithubImportForm
+              key={initial ? comparison : "default"}
+              workspaceId={workspaceId}
+              notes={notes}
+              initial={initial}
+              newFile={Boolean(initial) && newFile}
+            />
+          </section>
+        </>
+      )}
     </>
   );
 }

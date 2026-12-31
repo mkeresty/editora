@@ -20,8 +20,25 @@ export async function POST(request: Request) {
 
   const form = await request.formData().catch(() => null);
   const purposes = form?.getAll("purpose") ?? [];
-  if (purposes.length > 1 || (purposes.length && purposes[0] !== "publish"))
+  const sync = purposes[0] === "sync";
+  if (
+    purposes.length > 1 ||
+    (purposes.length && purposes[0] !== "publish" && !sync)
+  )
     return denied(400);
+  const folders = form?.getAll("folderId") ?? [];
+  const consent = form?.getAll("approveSync") ?? [];
+  let syncFolderId: string | undefined;
+  if (sync) {
+    if (
+      folders.length !== 1 ||
+      !isUuid(folders[0]) ||
+      consent.length !== 1 ||
+      consent[0] !== "yes"
+    )
+      return denied(400);
+    syncFolderId = folders[0];
+  }
   const config = purposes.length ? githubConfig(true) : app;
   if (!config) return denied(503);
   const ids = form?.getAll("workspaceId");
@@ -31,7 +48,11 @@ export async function POST(request: Request) {
     if (account.status !== 200) return denied(account.status);
     const state = randomBytes(32).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
-    await setGithubState(config, account.owner, { state, verifier });
+    await setGithubState(config, account.owner, {
+      state,
+      verifier,
+      syncFolderId,
+    });
 
     const authorize = new URL("https://github.com/login/oauth/authorize");
     authorize.search = new URLSearchParams({

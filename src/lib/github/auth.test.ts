@@ -6,12 +6,16 @@ import { POST } from "@/app/api/github/connect/route";
 import { decryptField } from "@/db/encryption";
 import { clearGithubToken, getGithubToken, githubConfigured } from "./auth";
 
+import { parseSyncGrant, refreshSyncGrant } from "./sync-auth";
+
 const mocks = vi.hoisted(() => ({
+  enableSync: vi.fn(),
   session: vi.fn(),
   profile: vi.fn(),
   canImport: vi.fn(),
   store: new Map<string, { value: string; options: { maxAge: number } }>(),
 }));
+vi.mock("@/lib/github/sync", () => ({ enableGithubSync: mocks.enableSync }));
 vi.mock("@/lib/auth/server", () => ({
   getAuth: () => ({ getSession: mocks.session }),
 }));
@@ -437,4 +441,125 @@ it("limits a pilot to the configured workspaces, including direct OAuth requests
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+describe("automatic folder sync consent", () => {
+  const folderId = crypto.randomUUID();
+  const response = {
+    ...valid,
+    refresh_token: "ghr_fixture",
+    refresh_token_expires_in: 15897600,
+  };
+  const now = 1900000000000;
+  beforeEach(() => {
+    vi.setSystemTime(now);
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_ID", "writer");
+    vi.stubEnv("GITHUB_PUBLISH_CLIENT_SECRET", "writer-secret");
+  });
+  function request(fields: Record<string, string> = {}) {
+    return POST(
+      new Request(app + "/api/github/connect", {
+        method: "POST",
+        headers: { origin: app },
+        body: new URLSearchParams({
+          workspaceId: workspace,
+          purpose: "sync",
+          folderId,
+          approveSync: "yes",
+          ...fields,
+        }),
+      }),
+    );
+  }
+
+  it("requires explicit consent and binds only the sealed folder to background authorization", async () => {
+    expect((await request({ approveSync: "" })).status).toBe(400);
+    expect((await request({ folderId: "invalid" })).status).toBe(400);
+    const auth = location(await request());
+    expect(auth.searchParams.get("client_id")).toBe("writer");
+    expect(auth.href).not.toContain(folderId);
+    exchange.mockResolvedValueOnce(Response.json(response));
+    const url = new URL(
+      callback +
+        "?code=valid&state=" +
+        auth.searchParams.get("state") +
+        "&folderId=" +
+        crypto.randomUUID(),
+    );
+    const result = await callbackRequest(url);
+    expect(result.searchParams.get("folderId")).toBe(folderId);
+    expect(mocks.enableSync).toHaveBeenCalledWith(owner, workspace, folderId, {
+      token,
+      expiresAt: now + 28_800_000,
+      refreshToken: response.refresh_token,
+      refreshExpiresAt: now + 15_897_600_000,
+    });
+    expect(mocks.store.has("github_publisher_access")).toBe(false);
+    expect(mocks.store.has(tokenCookie)).toBe(false);
+    expect((await callbackRequest(url)).searchParams.get("error")).toBe(
+      "authorization",
+    );
+    expect(mocks.enableSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("never upgrades a manual authorization from callback parameters", async () => {
+    const auth = location(await request({ purpose: "publish" }));
+    await callbackRequest(
+      new URL(
+        callback +
+          "?code=valid&state=" +
+          auth.searchParams.get("state") +
+          "&purpose=sync&folderId=" +
+          folderId,
+      ),
+    );
+    expect(mocks.enableSync).not.toHaveBeenCalled();
+    expect(await getGithubToken(owner, workspace, true)).toBe(token);
+  });
+
+  it("rotates both credentials with the publisher only when needed", async () => {
+    const grant = parseSyncGrant(response);
+    const perpetual = parseSyncGrant({
+      access_token: token,
+      token_type: "bearer",
+    });
+    expect(await refreshSyncGrant(perpetual)).toBe(perpetual);
+    expect(await refreshSyncGrant(grant)).toBe(grant);
+    expect(exchange).not.toHaveBeenCalled();
+    vi.setSystemTime(grant.expiresAt! - 5000);
+    const next = {
+      ...response,
+      access_token: "ghu_next",
+      refresh_token: "ghr_next",
+    };
+    exchange.mockResolvedValueOnce(Response.json(next));
+    expect(await refreshSyncGrant(grant)).toEqual(parseSyncGrant(next));
+    expect(exchange.mock.calls[0][0]).toBe(
+      "https://github.com/login/oauth/access_token",
+    );
+    expect(
+      Object.fromEntries(exchange.mock.calls[0][1]?.body as URLSearchParams),
+    ).toEqual({
+      client_id: "writer",
+      client_secret: "writer-secret",
+      grant_type: "refresh_token",
+      refresh_token: response.refresh_token,
+    });
+    vi.setSystemTime(grant.refreshExpiresAt!);
+    await expect(refreshSyncGrant(grant)).rejects.toThrow("Reauthorize");
+    expect(exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects incomplete and invalid expiring credentials", () => {
+    for (const patch of [
+      { expires_in: -1 },
+      { expires_in: undefined },
+      { refresh_token: "bad" },
+      { refresh_token_expires_in: 0 },
+      { access_token: "wrong" },
+    ])
+      expect(() => parseSyncGrant({ ...response, ...patch })).toThrow(
+        "Reauthorize",
+      );
+  });
 });

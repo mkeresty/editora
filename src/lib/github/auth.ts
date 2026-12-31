@@ -85,7 +85,7 @@ type Payload = Owner & {
   callback: string;
   expiresAt: number;
 };
-type Pending = { state: string; verifier: string };
+type Pending = { state: string; verifier: string; syncFolderId?: string };
 type Access = { token: string };
 
 function options(name: string, maxAge: number, config: Config | null) {
