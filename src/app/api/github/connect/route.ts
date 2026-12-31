@@ -1,0 +1,51 @@
+import { createHash, randomBytes } from "node:crypto";
+import { githubConfig, githubOwner, setGithubState } from "@/lib/github/auth";
+import { isUuid } from "@/lib/workspaces/access";
+
+function denied(status: number) {
+  return Response.json(
+    { error: "authorization" },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+export async function POST(request: Request) {
+  const config = githubConfig();
+  if (!config) return denied(503);
+  if (
+    request.headers.get("origin") !== config.callback.origin ||
+    new URL(request.url).origin !== config.callback.origin
+  )
+    return denied(403);
+
+  const form = await request.formData().catch(() => null);
+  const ids = form?.getAll("workspaceId");
+  if (!ids || ids.length !== 1 || !isUuid(ids[0])) return denied(400);
+  try {
+    const account = await githubOwner(ids[0]);
+    if (account.status !== 200) return denied(account.status);
+    const state = randomBytes(32).toString("base64url");
+    const verifier = randomBytes(32).toString("base64url");
+    await setGithubState(config, account.owner, { state, verifier });
+
+    const authorize = new URL("https://github.com/login/oauth/authorize");
+    authorize.search = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: config.callback.href,
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    }).toString();
+    // A 303 converts the form POST to GET, keeping workspace data local.
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: authorize.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  } catch {
+    return denied(503);
+  }
+}

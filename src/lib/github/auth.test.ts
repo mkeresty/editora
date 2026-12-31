@@ -1,0 +1,358 @@
+import { createHash, randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { GET } from "@/app/api/github/callback/route";
+import { POST } from "@/app/api/github/connect/route";
+import { decryptField } from "@/db/encryption";
+import { clearGithubToken, getGithubToken, githubConfigured } from "./auth";
+
+const mocks = vi.hoisted(() => ({
+  session: vi.fn(),
+  profile: vi.fn(),
+  memberships: vi.fn(),
+  store: new Map<string, { value: string; options: { maxAge: number } }>(),
+}));
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({ getSession: mocks.session }),
+}));
+vi.mock("@/lib/auth/profile", () => ({
+  resolveApplicationProfile: mocks.profile,
+}));
+vi.mock("@/lib/workspaces/server", () => ({
+  getUserWorkspaces: mocks.memberships,
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => mocks.store.get(name),
+    set: (name: string, value: string, options: { maxAge: number }) =>
+      mocks.store.set(name, { value, options }),
+  }),
+}));
+
+const app = "https://app.example.com";
+const callback = app + "/api/github/callback";
+const workspace = crypto.randomUUID();
+const owner = "profile-1";
+const stateCookie = "github_oauth_state";
+const tokenCookie = "github_user_access";
+const exchange = vi.fn<typeof fetch>();
+const token = "ghu_mockUserAccessToken";
+const valid = {
+  access_token: token,
+  token_type: "bearer",
+  refresh_token: "never-store",
+  expires_in: 28800,
+};
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", exchange);
+  vi.stubEnv("GITHUB_APP_CLIENT_ID", "mock-client");
+  vi.stubEnv("GITHUB_APP_CLIENT_SECRET", "mock-secret");
+  vi.stubEnv("GITHUB_APP_CALLBACK_URL", callback);
+  vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+  vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "1");
+  vi.stubEnv("VERCEL_ENV", "production");
+  mocks.session.mockResolvedValue({
+    data: { user: { id: "neon-1" }, session: { id: "session-1" } },
+  });
+  mocks.profile.mockResolvedValue({ ok: true, userId: owner });
+  mocks.memberships.mockResolvedValue([{ id: workspace, role: "owner" }]);
+  exchange.mockImplementation(async () => Response.json(valid));
+});
+
+afterEach(() => {
+  mocks.store.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.resetAllMocks();
+});
+
+function connect(origin = app, id = workspace, server = app) {
+  return POST(
+    new Request(server + "/api/github/connect", {
+      method: "POST",
+      headers: origin ? { origin } : {},
+      body: new URLSearchParams({ workspaceId: id }),
+    }),
+  );
+}
+
+function location(response: Response) {
+  expect(response.status).toBe(303);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  return new URL(response.headers.get("location")!);
+}
+
+async function start() {
+  const redirect = location(await connect());
+  return new URL(
+    callback + "?code=mock-code&state=" + redirect.searchParams.get("state"),
+  );
+}
+
+async function callbackRequest(url: URL) {
+  const response = await GET(new Request(url));
+  expect(mocks.store.get(stateCookie)).toMatchObject({
+    value: "",
+    options: { path: "/api/github/callback", maxAge: 0 },
+  });
+  return location(response);
+}
+
+describe("GitHub App configuration and consent", () => {
+  it.each([
+    ["GITHUB_APP_CLIENT_ID", ""],
+    ["GITHUB_APP_CLIENT_SECRET", ""],
+    ["CONTENT_ENCRYPTION_KEY", "invalid"],
+    ["NODE_TLS_REJECT_UNAUTHORIZED", "0"],
+    ["GITHUB_APP_CALLBACK_URL", "http://app.example.com/api/github/callback"],
+    ["GITHUB_APP_CALLBACK_URL", "http://localhost:3000/api/github/callback"],
+    [
+      "GITHUB_APP_CALLBACK_URL",
+      "https://evil@app.example.com/api/github/callback",
+    ],
+    ["GITHUB_APP_CALLBACK_URL", callback + "?extra=1"],
+    ["GITHUB_APP_CALLBACK_URL", callback + "#fragment"],
+    ["GITHUB_APP_CALLBACK_URL", app + "/wrong"],
+  ])("disables invalid %s configuration", async (name, value) => {
+    vi.stubEnv(name, value);
+    expect(githubConfigured()).toBe(false);
+    expect((await connect()).status).toBe(503);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
+  it("allows loopback development without weakening hosted transport", () => {
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv(
+      "GITHUB_APP_CALLBACK_URL",
+      "http://127.0.0.1:3000/api/github/callback",
+    );
+    expect(githubConfigured()).toBe(true);
+  });
+
+  it("requires a single workspace and the configured source and destination origin", async () => {
+    expect((await connect("")).status).toBe(403);
+    expect((await connect("https://elsewhere.example")).status).toBe(403);
+    expect(
+      (await connect(app, workspace, "https://elsewhere.example")).status,
+    ).toBe(403);
+    expect((await connect(app, "bad")).status).toBe(400);
+    const duplicate = new URLSearchParams({ workspaceId: workspace });
+    duplicate.append("workspaceId", workspace);
+    expect(
+      (
+        await POST(
+          new Request(app + "/api/github/connect", {
+            method: "POST",
+            headers: { origin: app },
+            body: duplicate,
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(mocks.session).not.toHaveBeenCalled();
+  });
+
+  it("requires an authenticated owner of exactly this workspace", async () => {
+    mocks.session.mockResolvedValueOnce({ data: null });
+    expect((await connect()).status).toBe(401);
+    mocks.profile.mockResolvedValueOnce({ ok: false });
+    expect((await connect()).status).toBe(403);
+    expect((await connect(app, crypto.randomUUID())).status).toBe(403);
+    for (const role of ["member", "viewer"]) {
+      mocks.memberships.mockResolvedValueOnce([{ id: workspace, role }]);
+      expect((await connect()).status).toBe(403);
+    }
+    expect(mocks.store.size).toBe(0);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
+  it("exchanges S256 only once, seals the short-lived credential and discards refresh tokens", async () => {
+    const authorize = location(await connect());
+    expect(authorize.origin + authorize.pathname).toBe(
+      "https://github.com/login/oauth/authorize",
+    );
+    const state = authorize.searchParams.get("state");
+    expect(state).toMatch(/^[\w-]{43}$/);
+    const pending = mocks.store.get(stateCookie)!;
+    expect(pending.options).toMatchObject({
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      path: "/api/github/callback",
+      maxAge: 300,
+    });
+    const { verifier } = JSON.parse(
+      decryptField("github.oauth_state", pending.value),
+    );
+    expect(Object.fromEntries(authorize.searchParams)).toEqual({
+      client_id: "mock-client",
+      redirect_uri: callback,
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const requestUrl = new URL(
+      callback + "?state=" + state + "&code=mock-code",
+    );
+    expect((await callbackRequest(requestUrl)).href).toBe(
+      app + "/app/github?workspaceId=" + workspace,
+    );
+    expect(exchange).toHaveBeenCalledWith(
+      "https://github.com/login/oauth/access_token",
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }),
+    );
+    expect(
+      Object.fromEntries(exchange.mock.calls[0][1]!.body as URLSearchParams),
+    ).toEqual({
+      client_id: "mock-client",
+      client_secret: "mock-secret",
+      redirect_uri: callback,
+      code: "mock-code",
+      code_verifier: verifier,
+    });
+    const access = mocks.store.get(tokenCookie)!;
+    expect(access.options).toMatchObject({
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/app/github",
+      maxAge: 1800,
+    });
+    expect(access.value).not.toContain(token);
+    expect(decryptField("github.access_token", access.value)).not.toContain(
+      valid.refresh_token,
+    );
+    expect(await getGithubToken(owner, workspace)).toBe(token);
+    expect((await callbackRequest(requestUrl)).search).toBe(
+      "?error=authorization",
+    );
+    expect(exchange).toHaveBeenCalledTimes(1);
+    await clearGithubToken();
+    expect(mocks.store.get(tokenCookie)).toMatchObject({
+      value: "",
+      options: { path: "/app/github", maxAge: 0 },
+    });
+    expect(await getGithubToken(owner, workspace)).toBeNull();
+  });
+});
+
+describe("GitHub authorization rejection", () => {
+  it.each([
+    "state",
+    "missing",
+    "duplicate",
+    "denied",
+    "tampered",
+    "expired",
+    "signed-out",
+    "profile",
+    "session",
+    "role",
+    "origin",
+    "changed-client",
+  ])("rejects %s before exchange", async (failure) => {
+    const url = await start();
+    switch (failure) {
+      case "state":
+        url.searchParams.set("state", "wrong");
+        break;
+      case "missing":
+        url.searchParams.delete("code");
+        break;
+      case "duplicate":
+        url.searchParams.append("code", "other");
+        break;
+      case "denied":
+        url.searchParams.append("error", "private-provider-detail");
+        break;
+      case "tampered":
+        mocks.store.get(stateCookie)!.value += "a";
+        break;
+      case "expired":
+        vi.setSystemTime(Date.now() + 301_000);
+        break;
+      case "signed-out":
+        mocks.session.mockResolvedValue({ data: null });
+        break;
+      case "profile":
+        mocks.profile.mockResolvedValue({ ok: true, userId: "someone-else" });
+        break;
+      case "session":
+        mocks.session.mockResolvedValue({
+          data: { user: {}, session: { id: "new-session" } },
+        });
+        break;
+      case "role":
+        mocks.memberships.mockResolvedValue([
+          { id: workspace, role: "member" },
+        ]);
+        break;
+      case "origin":
+        url.hostname = "elsewhere.example";
+        break;
+      case "changed-client":
+        vi.stubEnv("GITHUB_APP_CLIENT_ID", "another-app");
+        break;
+    }
+    const redirect = await callbackRequest(url);
+    expect(redirect.origin + redirect.pathname).toBe(app + "/app/github");
+    expect(redirect.searchParams.get("error")).toBe("authorization");
+    expect(redirect.href).not.toMatch(
+      /mock-code|private-provider-detail|state=/,
+    );
+    expect(exchange).not.toHaveBeenCalled();
+    expect(mocks.store.has(tokenCookie)).toBe(false);
+  });
+
+  it.each([
+    { error: "bad_verification_code" },
+    { ...valid, token_type: "basic" },
+    { ...valid, access_token: "ghr_refresh" },
+    { ...valid, expires_in: 0 },
+    { ...valid, expires_in: "1800" },
+    { ...valid, expires_in: -1 },
+  ])("never stores a rejected or malformed provider response", async (data) => {
+    exchange.mockResolvedValueOnce(Response.json(data));
+    expect((await callbackRequest(await start())).search).toBe(
+      "?workspaceId=" + workspace + "&error=authorization",
+    );
+    expect(mocks.store.has(tokenCookie)).toBe(false);
+  });
+
+  it("redacts provider diagnostics on network and HTTP errors", async () => {
+    exchange
+      .mockRejectedValueOnce(new Error("do not echo"))
+      .mockResolvedValueOnce(Response.json(valid, { status: 403 }));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await callbackRequest(await start())).search).toBe(
+        "?workspaceId=" + workspace + "&error=authorization",
+      );
+    }
+    expect(mocks.store.has(tokenCookie)).toBe(false);
+  });
+
+  it("binds access to workspace, owner, session, current role and provider expiry", async () => {
+    exchange.mockResolvedValueOnce(Response.json({ ...valid, expires_in: 15 }));
+    await callbackRequest(await start());
+    expect(mocks.store.get(tokenCookie)!.options.maxAge).toBe(15);
+    expect(await getGithubToken(owner, crypto.randomUUID())).toBeNull();
+    expect(await getGithubToken("other", workspace)).toBeNull();
+    mocks.memberships.mockResolvedValueOnce([]);
+    expect(await getGithubToken(owner, workspace)).toBeNull();
+    mocks.session.mockResolvedValueOnce({
+      data: { user: {}, session: { id: "new-session" } },
+    });
+    expect(await getGithubToken(owner, workspace)).toBeNull();
+    expect(await getGithubToken(owner, workspace)).toBe(token);
+    vi.setSystemTime(Date.now() + 16_000);
+    expect(await getGithubToken(owner, workspace)).toBeNull();
+  });
+});
