@@ -5,7 +5,7 @@
  * Whether it runs at all is decided by `migrationPlan` — see that module for
  * why previews are opt-in.
  */
-import { runMigrations } from "../src/db/migrate";
+import { prepareHostedStorage } from "../src/db/release";
 import { migrationPlan } from "../src/lib/deploy/migrations";
 import { deploymentErrors } from "../src/lib/deploy/preflight";
 
@@ -28,11 +28,13 @@ if (!plan.run) {
 
 console.log(`Applying migrations: ${plan.reason}.`);
 try {
-  await runMigrations();
-  console.log("Migrations applied successfully.");
-} catch (error) {
+  if (!process.env.DATABASE_URL) throw new Error("Missing database");
+  await prepareHostedStorage(process.env.DATABASE_URL);
+  console.log("Migrations applied and encrypted storage verified.");
+} catch {
   // Fail the build rather than serving code against an unmigrated schema.
-  console.error("Migration failed, aborting the deployment.");
-  console.error(error instanceof Error ? error.message : error);
+  console.error(
+    "Storage verification failed. Check connectivity, migrations and the offline encryption steps in DEPLOYMENT.md.",
+  );
   process.exit(1);
 }
