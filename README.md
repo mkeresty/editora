@@ -1,38 +1,50 @@
 # Editora
 
-[Editora](https://editora.sh) is a collaborative Markdown workspace. Write together in real time, discuss passages in context and keep a folder of plain Markdown files in GitHub.
+**Write Markdown together and keep it in GitHub.** Edit the same document in real time, comment on a passage and sync a folder of plain Markdown files in both directions. Push a change from your terminal and it appears in the open document.
 
-## Try without signing up
+[**Try the editor without signing up**](https://editora.sh/#demo) · [Create a workspace](https://editora.sh/sign-up) · [Run locally](#run-locally)
 
-Open [the homepage demo](https://editora.sh/#demo) while signed out. Edit any of three local examples, switch between formatted text and Markdown, or download the current file. Demo edits survive a reload in the same tab when session storage is available. Reset clears all three drafts. Download before leaving or creating an account. Demo notes do not transfer automatically to a workspace.
+| [▶ Watch two writers edit together · 14s](https://editora.sh/demo/multiplayer.mp4) | [▶ Watch two-way GitHub sync · 22s](https://editora.sh/demo/github-sync.mp4) |
+| :---: | :---: |
+| [![Maya and Theo editing a Kyoto itinerary in two browser windows](public/demo/multiplayer.jpg)](https://editora.sh/demo/multiplayer.mp4) | [![A Git push adds the same line to the open itinerary in Editora](public/demo/github-sync.jpg)](https://editora.sh/demo/github-sync.mp4) |
 
-## Start a workspace
+The first clip shows two independent browser sessions. The second uses a real sandbox repository with the waits between syncs shortened.
 
-1. [Sign up](https://editora.sh/sign-up) with an identity provider or email and password. A new unverified password account opens the verification page. Request the email and complete the link or code before using another sign-in method with that address. If you already use Google, continue with Google. Use **Forgot password?** to recover a password.
-2. Create a document or import a UTF-8 `.md` or `.markdown` file up to 512 KiB. Switch between formatted editing and Markdown source. Export Markdown at any time.
-3. Invite a teammate as an editor or viewer. Membership covers the workspace. Copying a document URL does not grant access. For a read-only view of one saved document, use **Share → Create guest link**.
+## Try it in one tab
 
-## Work together
+Open the [demo](https://editora.sh/#demo) while signed out. Edit one of three examples, switch to **Markdown** to see the source, then choose **Download Markdown** to keep your file. Drafts stay in this tab across reloads when session storage is available. **Reset** clears all three. Download your work before closing the tab or signing up.
 
-- See other writers’ selections as they edit. Check the save indicator before closing a tab, especially after losing connectivity.
-- Open **Comments** and type to discuss the whole document. To discuss a paragraph, click inside it and choose **Comments → Current paragraph**. For a specific passage, highlight the text and choose **Add comment**.
-- Choose **@ Mention** in a comment or reply to notify one teammate. The bell beside your profile opens this workspace’s mentions. An unread dot signals new messages. Opening a mention takes you to its thread.
-- Save checkpoints, review attributed diffs and restore a version through the live editor.
-- If a tab closes after **Draft on device** appears, reopen the original document in the same browser and account. Select **Review local draft** to copy the Markdown, restore a separate workspace document (up to 512 KiB), or discard it. Device drafts expire after seven days. Keep unsaved tabs open until a save completes whenever possible.
+## Write with a teammate
 
-Open the quick menu with **Cmd/Ctrl + K**. Search for an action or enter a command such as `:mi` for mentions, `:vh` for history or `:gf` to open a linked file on GitHub. Available actions depend on your role and the current document. Use **Cmd/Ctrl + P** to find a document and **Cmd/Ctrl + /** for the shortcut list.
+1. [Create an account](https://editora.sh/sign-up) with a sign-in provider or email and password. If you sign up with a password, verify your email before linking another sign-in method. Already using Google? Continue with Google. Use **Forgot password?** for password recovery.
+2. Create a document or import a UTF-8 `.md` or `.markdown` file up to 512 KiB. Switch between formatted editing and Markdown source at any time.
+3. Invite a teammate as an editor or viewer. Membership covers the whole workspace. For read-only access to a single saved document, use **Share → Create guest link**. Copying the regular document URL alone grants no access.
+
+Watch your teammate’s selection as they type. Open **Comments** to discuss the whole document, choose **Current paragraph** with the cursor in a paragraph, or highlight a passage and select **Add comment**. Use **@ Mention** to notify a teammate. The bell beside your profile takes you to unread mentions and their threads.
+
+| Shortcut | Action |
+| --- | --- |
+| **Cmd/Ctrl + K** | Open the quick menu. Try `:mi` for mentions, `:vh` for history or `:gf` to open a linked file on GitHub. |
+| **Cmd/Ctrl + P** | Find a document. |
+| **Cmd/Ctrl + /** | See the shortcuts available for your role and document. |
 
 ## Choose how to save
 
 | Workflow | Where edits go | When GitHub changes |
 | --- | --- | --- |
-| Workspace | Shared Editora document | Only after an owner reviews and approves a manual publish |
-| Synced folder | Shared Editora documents and a GitHub directory | Background sync sends edits and brings in changes from GitHub |
-| GitHub only | Draft in the current tab, committed file in GitHub | On **Save to GitHub** or optional per-file autosave |
+| Workspace | A shared Editora document | Only when an owner reviews and approves a manual publish |
+| Synced folder | Shared documents linked to a GitHub directory | Background sync commits edits and pulls in changes from GitHub |
+| GitHub only | A draft in the current tab and a committed file in GitHub | On **Save to GitHub** or optional per-file autosave |
 
-Owners can connect several repositories or folders to one workspace. GitHub sign-in alone grants no repository access. Read the [GitHub guide](GITHUB-SYNC.md) before enabling automatic writes for a team.
+Owners can [connect multiple folders and repositories](GITHUB-SYNC.md#connect-a-folder) to one workspace. GitHub sign-in alone grants no repository access. With [automatic sync](GITHUB-SYNC.md#automatic-two-way-sync), everyone in the workspace can read the imported notes and editors’ changes go directly to the selected branch. Comments and live cursors stay in Editora. If both copies change independently, sync pauses for that file until you reconcile them.
 
-Hosted content uses server-managed encryption at rest and TLS in transit. The application can read authorized content. Identifiers, relationships, roles, timestamps and workflow flags remain queryable. GitHub stores regular Markdown under the repository’s own access rules.
+Hosted content uses server-managed encryption at rest and TLS in transit. The application can read authorized content. Identifiers, relationships, roles, timestamps and workflow flags remain queryable. GitHub stores ordinary Markdown under the repository’s access rules. For solo editing without a hosted document copy, use [GitHub only](GITHUB-SYNC.md#github-only) on an unsynced folder.
+
+### Recover work
+
+Save checkpoints to review attributed diffs or restore an earlier version in the live editor. Check the save indicator before closing a tab, especially after losing connectivity.
+
+If you closed a tab showing **Draft on device**, reopen the document in the same browser and account. Choose **Review local draft** to copy the Markdown, restore a separate document (up to 512 KiB) or discard the draft. Device drafts expire after seven days.
 
 ## Run locally
 
