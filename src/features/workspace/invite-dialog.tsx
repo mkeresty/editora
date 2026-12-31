@@ -11,6 +11,8 @@ import {
 } from "@/features/workspace/invite-actions";
 import { isInviteRole, type InviteRole } from "@/lib/workspaces/access";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { MemberList } from "./member-list";
 import {
   Dialog,
   DialogContent,
@@ -40,7 +42,7 @@ export function InviteDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite to {workspaceName}</DialogTitle>
           <DialogDescription>
@@ -48,7 +50,13 @@ export function InviteDialog({
             documents. Existing members keep their current permissions.
           </DialogDescription>
         </DialogHeader>
-        {open && <InviteOptions key={workspaceId} workspaceId={workspaceId} />}
+        {open && (
+          <>
+            <InviteOptions key={workspaceId} workspaceId={workspaceId} />
+            <Separator />
+            <MemberList key={`roster-${workspaceId}`} workspaceId={workspaceId} />
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
