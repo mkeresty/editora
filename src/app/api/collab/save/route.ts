@@ -15,6 +15,8 @@ function isRoomWrite(value: unknown): value is RoomWrite {
     typeof body.contentMd === "string" &&
     typeof body.ydocState === "string" &&
     body.ydocState.length > 0 &&
+    (body.beforeMergeMd === undefined ||
+      typeof body.beforeMergeMd === "string") &&
     (body.actorId === null ||
       (typeof body.actorId === "string" && body.actorId.length > 0))
   );

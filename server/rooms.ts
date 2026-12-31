@@ -25,6 +25,7 @@ type Room = {
   durable: string;
   lastWriter?: string;
   pending?: PendingWrite;
+  beforeMergeMd?: string;
   retry?: ReturnType<typeof setTimeout>;
 };
 
@@ -133,6 +134,7 @@ export function createRoomServer(options: {
       contentMd,
       ydocState,
       actorId,
+      beforeMergeMd: write.beforeMergeMd,
     });
     return result.revision as string;
   }
@@ -146,10 +148,17 @@ export function createRoomServer(options: {
       `/api/collab/document?documentId=${encodeURIComponent(document.name)}`,
     );
     if (state.revision === room.revision) return;
-    const durable = typeof state.ydocState === "string"
-      ? mergeDurableRoom(document, room.durable, state.ydocState)
-      : null;
+    const draft =
+      room.durable !== snapshotId(document)
+        ? captureRoom(document).contentMd
+        : undefined;
+    const durable =
+      typeof state.ydocState === "string"
+        ? mergeDurableRoom(document, room.durable, state.ydocState)
+        : null;
     if (!durable) throw new StorageError(409);
+    if (durable === snapshotId(document)) room.beforeMergeMd = undefined;
+    else room.beforeMergeMd ??= draft;
     room.revision = state.revision;
     room.durable = durable;
     room.pending = undefined;
@@ -179,7 +188,9 @@ export function createRoomServer(options: {
       }
       if (request.url === "/copyedit") {
         response
-          .writeHead(await tasks.update(payload), { "cache-control": "no-store" })
+          .writeHead(await tasks.update(payload), {
+            "cache-control": "no-store",
+          })
           .end();
         return Promise.reject();
       }
@@ -322,12 +333,14 @@ export function createRoomServer(options: {
               documentId: documentName,
               revision: room.revision,
               actorId: room.lastWriter,
+              beforeMergeMd: room.beforeMergeMd,
             };
           }
           try {
             room.revision = await commit(room.pending);
           } catch (error) {
-            if (!(error instanceof StorageError && error.status === 409)) throw error;
+            if (!(error instanceof StorageError && error.status === 409))
+              throw error;
             // A pull may have won the DB lock before its notification arrived.
             // Rebase on its actual Yjs history and retry with the new revision.
             const previous = room.revision;
@@ -337,6 +350,7 @@ export function createRoomServer(options: {
             if (pass === 0) continue;
             throw new StorageError(503); // Retry outside the mutex after backoff.
           }
+          room.beforeMergeMd = undefined;
           room.durable = room.pending.snapshot;
           room.pending = undefined;
           document.broadcastStateless(saved(room.durable));

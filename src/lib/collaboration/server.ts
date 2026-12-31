@@ -32,6 +32,7 @@ export type RoomWrite = {
   ydocState: string;
   // Initialization preserves the original Markdown, including whitespace.
   actorId: string | null;
+  beforeMergeMd?: string;
 };
 
 export async function saveCollabSnapshot(input: RoomWrite) {
@@ -83,13 +84,35 @@ export async function saveCollabSnapshot(input: RoomWrite) {
         }),
       })
       .where(eq(document.id, input.documentId));
-    if (input.actorId && row.contentMd !== input.contentMd) {
-      await recordDocumentVersion(tx, {
-        documentId: input.documentId,
-        title: row.title,
-        contentMd: input.contentMd,
-        updatedBy: input.actorId,
-      });
+    // A remote deletion can hide concurrent typing in the deleted paragraph.
+    // Preserve the draft and the merge together, even inside the usual history
+    // debounce window. Both versions require the same authorized write.
+    const checkpoint =
+      input.beforeMergeMd !== undefined &&
+      input.beforeMergeMd !== input.contentMd;
+    if (input.actorId && checkpoint) {
+      await recordDocumentVersion(
+        tx,
+        {
+          documentId: input.documentId,
+          title: row.title,
+          contentMd: input.beforeMergeMd!,
+          updatedBy: input.actorId,
+        },
+        true,
+      );
+    }
+    if (input.actorId && (checkpoint || row.contentMd !== input.contentMd)) {
+      await recordDocumentVersion(
+        tx,
+        {
+          documentId: input.documentId,
+          title: row.title,
+          contentMd: input.contentMd,
+          updatedBy: input.actorId,
+        },
+        checkpoint,
+      );
     }
     return { revision: revision(input) };
   });

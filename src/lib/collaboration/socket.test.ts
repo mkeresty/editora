@@ -127,6 +127,9 @@ describe("Hocuspocus room protocol", () => {
         stored.contentMd,
       );
     });
+    expect(stored).toMatchObject({
+      beforeMergeMd: "# GitHub\n\nBody from editor",
+    });
     expect(writes).toEqual(["1", "2"]);
     expect(writer.messages).not.toContain("save-error");
   });

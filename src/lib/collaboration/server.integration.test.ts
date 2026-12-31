@@ -76,6 +76,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("room storage boundary", () => {
     ).toHaveLength(0);
   });
 
+  it("checkpoints a racing draft even when its edited paragraph was removed upstream", async () => {
+    const { getDocumentRoomState, saveCollabSnapshot } =
+      await import("./server");
+    const documentId = await fixture.newDocument();
+    const write = {
+      documentId,
+      revision: (await getDocumentRoomState(documentId))!.revision,
+      actorId: fixture.editor,
+      beforeMergeMd: "Unsaved typing",
+      ...state(""),
+    };
+    const result = await saveCollabSnapshot(write);
+    expect(result.revision).toBeTruthy();
+    expect(await saveCollabSnapshot(write)).toEqual(result);
+    const versions = await fixture.db
+      .select()
+      .from(documentVersion)
+      .where(eq(documentVersion.documentId, documentId))
+      .orderBy(documentVersion.versionNumber);
+    expect(versions.map((v) => v.contentMd)).toEqual(["Unsaved typing", ""]);
+  });
+
   it("rejects foreign writes and serializes competing saves without reverting title changes", async () => {
     const { getDocumentRoomState, saveCollabSnapshot } =
       await import("./server");
