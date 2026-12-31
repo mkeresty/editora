@@ -1,5 +1,6 @@
 import { ClockIcon, FileTextIcon } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import {
   Empty,
@@ -8,17 +9,29 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ActivityFeed } from "@/features/workspace/activity-feed";
 import { AppShell } from "@/features/workspace/app-shell";
 import { getWorkspaceShell } from "@/lib/workspaces/context";
 import { canEdit } from "@/lib/workspaces/access";
 
 export const dynamic = "force-dynamic";
 
-export default async function AppHomePage() {
-  const shell = await getWorkspaceShell();
+export default async function AppHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ before?: string | string[] }>;
+}) {
+  const [shell, { before }] = await Promise.all([
+    getWorkspaceShell(),
+    searchParams,
+  ]);
   return (
     <AppShell key={shell.activeWorkspace.id} {...shell}>
-      <RecentDocuments {...shell} />
+      <RecentDocuments
+        {...shell}
+        before={typeof before === "string" ? before : undefined}
+      />
     </AppShell>
   );
 }
@@ -26,7 +39,8 @@ export default async function AppHomePage() {
 function RecentDocuments({
   documents,
   activeWorkspace,
-}: Awaited<ReturnType<typeof getWorkspaceShell>>) {
+  before,
+}: Awaited<ReturnType<typeof getWorkspaceShell>> & { before?: string }) {
   // The tree is already ordered by most recent change in this workspace.
   const recent = documents.slice(0, 5);
   if (recent.length === 0) {
@@ -80,6 +94,12 @@ function RecentDocuments({
             </li>
           ))}
         </ul>
+        <Suspense
+          key={before ?? "latest"}
+          fallback={<Skeleton className="mt-9 h-32" />}
+        >
+          <ActivityFeed workspaceId={activeWorkspace.id} before={before} />
+        </Suspense>
       </div>
     </div>
   );
