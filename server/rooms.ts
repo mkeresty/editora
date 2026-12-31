@@ -1,4 +1,4 @@
-import { Server, type Document } from "@hocuspocus/server";
+import { Server, type Connection, type Document } from "@hocuspocus/server";
 
 import { presenceColor } from "../src/features/collaboration/presence";
 import {
@@ -47,6 +47,26 @@ export function createRoomServer(options: {
   if (!secret || !appUrl)
     throw new Error("APP_URL and COLLAB_API_SECRET are required");
   const rooms = new WeakMap<Document, Room>();
+  type Client = Connection<CollabTicketPayload>;
+  const leases = new WeakMap<Client, ReturnType<typeof setTimeout>>();
+
+  // The grant also bounds an already open connection. A client that is idle,
+  // offline or deliberately ignoring the renewal must still lose access.
+  function renew(connection: Client, expiry: number) {
+    clearTimeout(leases.get(connection));
+    const remaining = expiry * 1000 - Date.now();
+    const timer = setTimeout(
+      () => {
+        leases.set(
+          connection,
+          setTimeout(() => connection.close(), expiry * 1000 - Date.now()),
+        );
+        connection.requestToken();
+      },
+      Math.max(0, remaining - 30_000),
+    );
+    leases.set(connection, timer);
+  }
 
   async function storage(path: string, body?: RoomWrite) {
     const response = await fetch(new URL(path, appUrl), {
@@ -141,9 +161,31 @@ export function createRoomServer(options: {
       rooms.set(document, { revision, durable: snapshotId(document) });
     },
 
-    async connected({ connection }) {
+    async connected({ connection, context }) {
+      connection.onClose(() => {
+        clearTimeout(leases.get(connection));
+        leases.delete(connection);
+      });
+      renew(connection, context.exp);
       const room = rooms.get(connection.document);
       if (room) connection.sendStateless(saved(room.durable));
+    },
+
+    async onTokenSync({ connection, context, token, documentName }) {
+      const next = await verifyCollabTicket(token, secret);
+      if (!leases.has(connection)) return;
+      if (
+        !next ||
+        next.uid !== context.uid ||
+        next.doc !== documentName ||
+        next.canWrite !== context.canWrite ||
+        next.exp <= context.exp
+      ) {
+        connection.close();
+        return;
+      }
+      renew(connection, next.exp);
+      return next;
     },
 
     async onStateless({ connection, document, payload }) {

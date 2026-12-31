@@ -5,7 +5,7 @@ import {
   createCollabTicket,
   TICKET_TTL_SECONDS,
 } from "@/lib/collaboration/ticket";
-import { getDocumentForUser } from "@/lib/documents/server";
+import { getDocumentRole } from "@/lib/documents/server";
 
 /**
  * Exchanges a Neon Auth session for a short-lived collaboration ticket
@@ -39,21 +39,21 @@ export async function POST(request: Request) {
     return Response.json({ error: profile.error }, { status: 403 });
   }
   const { userId } = profile;
-  const doc = await getDocumentForUser(userId, documentId);
-  if (!doc) {
+  const role = await getDocumentRole(userId, documentId);
+  if (!role) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
 
   const ticket = await createCollabTicket({
-    doc: doc.id,
-    canWrite: canEdit(doc.role),
+    doc: documentId,
+    canWrite: canEdit(role),
     uid: userId,
     name: session.user.name,
     secret,
     ttlSeconds: TICKET_TTL_SECONDS,
   });
   return Response.json(
-    { ticket },
+    { ticket, userId },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

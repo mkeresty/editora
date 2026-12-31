@@ -127,7 +127,11 @@ export function useCollaboration(input: {
           denied = [401, 403, 404].includes(response.status);
           throw new Error("Ticket request failed");
         }
-        const { ticket } = await response.json();
+        const { ticket, userId } = await response.json();
+        if (userId !== id) {
+          denied = true;
+          throw new Error("The signed-in account changed");
+        }
         if (typeof ticket !== "string" || !ticket)
           throw new Error("Invalid ticket");
         return ticket;

@@ -61,6 +61,60 @@ afterEach(async () => {
 });
 
 describe("Hocuspocus room protocol", () => {
+  it("never exposes an editable blank room after a failed cold load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const storage = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", storage);
+    await start();
+    const instance = service.hocuspocus;
+    await expect(
+      instance.createDocument(name, new Request("http://localhost"), "socket", {
+        isAuthenticated: true,
+        readOnly: false,
+      }),
+    ).rejects.toThrow("HTTP 503");
+    expect(instance.documents.has(name)).toBe(false);
+    expect(storage).toHaveBeenCalledTimes(1);
+  });
+
+  it("renews live grants and disconnects the old socket on a role change", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        contentMd: "",
+        ydocState: null,
+        revision: "1",
+      }),
+    );
+    await start();
+    let calls = 0;
+    const closed = vi.fn();
+    const provider = new HocuspocusProvider({
+      name,
+      url: service.webSocketURL,
+      onClose: closed,
+      token: async () => {
+        calls++;
+        return createCollabTicket({
+          doc: name,
+          uid: "writer",
+          name: "Writer",
+          canWrite: calls < 3,
+          ttlSeconds: calls === 1 ? 20 : 120,
+          secret,
+        });
+      },
+    });
+    clients.push(provider);
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+      expect(provider.isSynced).toBe(true);
+    });
+    expect(closed).not.toHaveBeenCalled();
+    await provider.sendToken();
+    await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+    expect(calls).toBe(3);
+  });
+
   it("seeds once, protects viewer sockets and resumes across server restarts", async () => {
     let stored = {
       contentMd: "# Original",

@@ -327,6 +327,18 @@ export async function getDocumentWorkspaceId(userId: string, documentId: string)
   return row?.workspaceId ?? null;
 }
 
+/** Ticket renewals need only the current role, even for very large documents. */
+export async function getDocumentRole(userId: string, documentId: string) {
+  if (!isUuid(documentId)) return null;
+  const [row] = await db
+    .select({ role: workspaceMember.role })
+    .from(document)
+    .innerJoin(workspaceMember, membershipForDocument(userId))
+    .where(eq(document.id, documentId))
+    .limit(1);
+  return row?.role ?? null;
+}
+
 export async function getDocumentForUser(userId: string, documentId: string) {
   if (!isUuid(documentId)) return null;
   const [row] = await db
