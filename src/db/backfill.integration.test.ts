@@ -141,6 +141,45 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
     }
   });
 
+  it("rotates every protected field and preserves lookup access to GitHub-backed drafts", async () => {
+    const inventory = Object.entries(protectedColumns);
+    let fields = 0;
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", old);
+    for (const [table, columns] of inventory) {
+      const row = Object.fromEntries(
+        columns.map((column) => {
+          const name = table + "." + column;
+          return [column, encryptField(name, name + " 雪")];
+        }),
+      );
+      fields += columns.length;
+      await sql`insert into ${sql(table)} ${sql({ id: randomUUID(), ...row })}`;
+    }
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", current);
+    const report = await backfillContent(sql, { apply: true, oldKey: old });
+    expect(report.rotationFields).toBe(fields);
+    expect(report.rowsUpdated).toBe(inventory.length);
+    for (const [table, columns] of inventory) {
+      const [row] = await sql`select * from ${sql(table)}`;
+      for (const column of columns) {
+        const name = table + "." + column;
+        expect(decryptField(name, row[column])).toBe(name + " 雪");
+        expect(() => decryptField(name, row[column], old)).toThrow();
+      }
+    }
+    const identity = "github_source.identity";
+    const digest = lookupDigest(identity, identity + " 雪");
+    const sources =
+      await sql`select id from github_source where identity_lookup = ${digest}`;
+    expect(sources).toHaveLength(1);
+    expect(await backfillContent(sql)).toMatchObject({
+      currentFields: fields,
+      rotationFields: 0,
+      plaintextFields: 0,
+      rowsUpdated: 0,
+    });
+  });
+
   it("serializes simultaneous applies and only writes each row once", async () => {
     const other = postgres(databaseUrl, { max: 1, onnotice: () => {} });
     try {
