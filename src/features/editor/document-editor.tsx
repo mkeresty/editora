@@ -833,7 +833,8 @@ function ReadyEditor({
           if (!last || y < root.getBoundingClientRect().top) return;
           if (y >= last.getBoundingClientRect().bottom) {
             event.preventDefault();
-            editor.commands.focus("end", { scrollIntoView: false });
+            editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
+            editor.view.focus();
             return;
           }
           // A block margin belongs to the line immediately above it.

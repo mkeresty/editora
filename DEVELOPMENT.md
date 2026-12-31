@@ -46,3 +46,7 @@ E2E_PRODUCTION=1 bun run test:e2e --workers=1
 ## Conventions
 
 Read the installed Next.js guides called out by [AGENTS.md](AGENTS.md). Keep feature logic under `src/features` and server access rules under `src/lib`. Use strict TypeScript and source-owned shadcn/ui primitives with semantic theme tokens. Treat an active-workspace cookie as a preference. Enforce membership and mutation permissions at the data boundary.
+
+### Crash recovery
+
+After the ordinary browser test server exits, run `E2E_RESTART=1 E2E_PRODUCTION=1 bun run test:e2e --workers=1` with the same local test database and built application. The test owns a disposable room process on port 1999. Two browser sessions edit during an outage, converge on restart and reopen after another process replacement. The test rejects external servers and hosted authentication.
