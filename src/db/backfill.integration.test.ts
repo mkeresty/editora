@@ -48,6 +48,8 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
         await sql`alter table ${sql(table)} add column ${sql(column)} text`;
       }
     }
+    await sql`alter table "user" add column email_lookup text generated always as
+      (case when left(email, 4) = 'ed1:' then split_part(email, ':', 2) end) stored unique`;
   });
 
   beforeEach(async () => {
@@ -130,6 +132,24 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
     }
   });
 
+  it("serializes simultaneous applies and only writes each row once", async () => {
+    const other = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      await sql`insert into document (id, title) values (${randomUUID()}, 'Shared')`;
+      const results = await Promise.all([
+        backfillContent(sql, { apply: true }),
+        backfillContent(other, { apply: true }),
+      ]);
+      expect(results.map((report) => report.rowsUpdated).sort()).toEqual([
+        0, 1,
+      ]);
+      const [row] = await sql`select title from document`;
+      expect(decryptField("document.title", row.title)).toBe("Shared");
+    } finally {
+      await other.end();
+    }
+  });
+
   it("requires the previous key to rotate, regenerates lookup digests and leaves current fields untouched", async () => {
     const name = encryptField("user.name", "Current name");
     const email = "person@example.test";
@@ -163,7 +183,7 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
     expect(rotated.name).toBe(name);
     expect(decryptField("user.image", rotated.image)).toBe("avatar");
     expect(decryptField("user.email", rotated.email)).toBe(email);
-    expect(rotated.email.split(":")[1]).toBe(lookupDigest("user.email", email));
+    expect(rotated.email_lookup).toBe(lookupDigest("user.email", email));
     expect(
       await backfillContent(sql, { apply: true, oldKey: old }),
     ).toMatchObject({ rowsUpdated: 0 });
