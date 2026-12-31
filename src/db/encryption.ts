@@ -39,8 +39,8 @@ function master(value = process.env.CONTENT_ENCRYPTION_KEY) {
   return bytes;
 }
 
-export function assertContentKey() {
-  master();
+export function assertContentKey(key?: string) {
+  master(key);
 }
 
 function keyFor(purpose: string, key?: string) {
