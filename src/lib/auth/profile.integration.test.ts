@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { user } from "@/db/schema";
+import { user, workspaceMember } from "@/db/schema";
 import { workspaceFixture } from "@/lib/workspaces/test-fixture";
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("Neon profile linking in PostgreSQL", () => {
@@ -33,13 +33,77 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Neon profile linking in Postgre
     expect(
       await fixture.docs.getDocumentForUser(linkedId, await fixture.newDocument()),
     ).toMatchObject({ role: "owner" });
-    expect(
-      await profile.getApplicationUserId({ ...account, email: "changed@example.com" }),
-    ).toBe(fixture.owner);
     expect(await profile.getApplicationUserId(identity(fixture.owner))).toBe(fixture.owner);
-    await expect(profile.getApplicationUserId(identity(fixture.owner, false))).rejects.toThrow(
-      /already linked/i,
-    );
+    await expect(profile.resolveApplicationProfile(identity(fixture.owner, false)))
+      .resolves.toEqual({ ok: false, error: "email_verification_required" });
+  });
+
+  it.each(["password", "Google"] as const)(
+    "requires both addresses to be verified before sharing a %s-first workspace",
+    async (first) => {
+      const address = crypto.randomUUID();
+      const password = identity(address, false);
+      const google = identity(address);
+      const [primary, secondary] = first === "password" ? [password, google] : [google, password];
+      try {
+        const id = await profile.getApplicationUserId(primary);
+        await fixture.db.insert(workspaceMember).values({
+          workspaceId: fixture.workspaceId,
+          userId: id,
+          role: "member",
+        });
+        const documentId = await fixture.newDocument();
+        await expect(profile.resolveApplicationProfile(secondary)).resolves.toEqual({
+          ok: false,
+          error: first === "password" ? "profile_link_conflict" : "email_verification_required",
+        });
+
+        const [original] = await fixture.db.select().from(user).where(eq(user.id, id));
+        expect(original.authUserId).toBe(primary.id);
+        expect(original.emailVerified).toBe(primary.emailVerified);
+
+        const verifiedPassword = { ...password, emailVerified: true };
+        expect(await profile.getApplicationUserId(verifiedPassword)).toBe(id);
+        const googleId = await profile.getApplicationUserId(google);
+        expect(googleId).toBe(id);
+        await expect(fixture.docs.getDocumentForUser(googleId, documentId))
+          .resolves.toMatchObject({ role: "member" });
+        const [linked] = await fixture.db.select().from(user).where(eq(user.id, id));
+        expect(linked.authUserId).toBe(primary.id);
+        expect(linked.emailVerified).toBe(true);
+      } finally {
+        await fixture.db.delete(user).where(inArray(user.id, [password.id, google.id]));
+      }
+    },
+  );
+
+  it("keeps the primary identity but denies its old workspace to a new owner of the old address", async () => {
+    const address = crypto.randomUUID();
+    const primary = identity(address);
+    const replacement = identity(address);
+    try {
+      const id = await profile.getApplicationUserId(primary);
+      await fixture.db.insert(workspaceMember).values({
+        workspaceId: fixture.workspaceId,
+        userId: id,
+        role: "member",
+      });
+      const documentId = await fixture.newDocument();
+      expect(await profile.getApplicationUserId({
+        ...primary,
+        email: crypto.randomUUID() + "@example.com",
+      })).toBe(id);
+
+      const result = await profile.resolveApplicationProfile(replacement);
+      if (result.ok) {
+        expect(result.userId).not.toBe(id);
+        await expect(fixture.docs.getDocumentForUser(result.userId, documentId)).resolves.toBeNull();
+      } else {
+        expect(result.error).toBe("profile_link_conflict");
+      }
+    } finally {
+      await fixture.db.delete(user).where(inArray(user.id, [primary.id, replacement.id]));
+    }
   });
 
   it("allows concurrent requests by one identity and rejects competing claims", async () => {
