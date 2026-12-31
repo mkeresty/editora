@@ -363,6 +363,7 @@ export async function githubDirectoryTree(
 export async function listGithubDirectory(
   token: string,
   input: DirectoryInput,
+  regularOnly = false,
 ) {
   try {
     const { directory } = input;
@@ -371,7 +372,7 @@ export async function listGithubDirectory(
     for (const file of entries) {
       if (
         file.type !== "blob" ||
-        (file.mode !== "100644" && file.mode !== "100755")
+        (file.mode !== "100644" && (regularOnly || file.mode !== "100755"))
       )
         continue;
       requireValue(
@@ -472,10 +473,15 @@ export async function readPinnedMarkdown(
 export async function readGithubMarkdown(
   token: string,
   input: ImportInput,
-  forPublish = false,
+  forPublish: boolean | "direct" = false,
 ) {
   try {
-    const { source, get, root, item, parts } = await inspectPath(token, input);
+    const { source, get, root, item, parts } = await inspectPath(
+      token,
+      input,
+      false,
+      forPublish === "direct",
+    );
     requireValue(
       item,
       "No Markdown file was found at that path on this branch.",

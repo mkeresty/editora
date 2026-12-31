@@ -121,6 +121,8 @@ export async function checkBranch(token: string, review: Review) {
   return resolveGithubRef(token, review);
 }
 
+export class GithubRefChanged extends GitHubImportError {}
+
 export async function resolveGithubRef(
   token: string,
   review: Pick<Source, "repository" | "repositoryId" | "branch" | "commitSha">,
@@ -155,7 +157,7 @@ export async function resolveGithubRef(
     typeof repo.ref.id !== "string" ||
     !repo.ref.id
   )
-    throw new GitHubImportError(stale);
+    throw new GithubRefChanged(stale);
   return repo.ref.id;
 }
 
@@ -171,6 +173,15 @@ export async function commitReviewedDraft(
     review.credential !== fingerprint(token)
   )
     throw new GitHubImportError(stale);
+  return commitGithubFile(token, review, refId, local);
+}
+
+export async function commitGithubFile(
+  token: string,
+  review: Source,
+  refId: string,
+  local: string,
+) {
   try {
     // GitHub rejects the mutation atomically if the branch moves in the
     // interval after checkBranch. Never retry an ambiguous remote write.
