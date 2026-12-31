@@ -36,7 +36,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Neon profile linking in Postgre
     expect(
       await profile.getApplicationUserId({ ...account, email: "changed@example.com" }),
     ).toBe(fixture.owner);
-    await expect(profile.getApplicationUserId(identity(fixture.owner))).rejects.toThrow(
+    expect(await profile.getApplicationUserId(identity(fixture.owner))).toBe(fixture.owner);
+    await expect(profile.getApplicationUserId(identity(fixture.owner, false))).rejects.toThrow(
       /already linked/i,
     );
   });
@@ -50,13 +51,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Neon profile linking in Postgre
 
     const identities = [identity(fixture.editor), identity(fixture.editor)];
     const races = await Promise.allSettled(identities.map(profile.getApplicationUserId));
-    expect(races.filter((result) => result.status === "fulfilled")).toEqual([
-      { status: "fulfilled", value: fixture.editor },
-    ]);
     const [saved] = await fixture.db.select().from(user).where(eq(user.id, fixture.editor));
-    expect(saved.authUserId).toBe(
-      identities[races.findIndex((result) => result.status === "fulfilled")].id,
-    );
+    expect(identities.map((identity) => identity.id)).toContain(saved.authUserId);
+    expect(races[identities.findIndex((identity) => identity.id === saved.authUserId)])
+      .toEqual({ status: "fulfilled", value: fixture.editor });
+    for (const result of races) {
+      if (result.status === "fulfilled") expect(result.value).toBe(fixture.editor);
+    }
   });
 
   it("still provisions unverified new users without inheriting any legacy membership", async () => {

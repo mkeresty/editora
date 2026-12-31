@@ -46,6 +46,8 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
     if (emailMatch.email !== authUser.email) throw new ProfileLinkConflict();
     if (emailMatch.authUserId === authUser.id) return emailMatch.id;
     if (emailMatch.authUserId !== null) {
+      // Preserve production OAuth linking without reassigning the primary identity.
+      if (authUser.emailVerified === true) return emailMatch.id;
       throw new ProfileLinkConflict(
         "This email is already linked to another Neon Auth account.",
       );

@@ -119,7 +119,7 @@ export function deploymentErrors(env: Environment): string[] {
     );
   if (!authServiceUrl(env))
     problems.push("NEON_AUTH_BASE_URL must be a hosted HTTPS endpoint.");
-  if (!hostedCollabHost(env.NEXT_PUBLIC_COLLAB_HOST))
+  if (!hostedCollabHost(env.NEXT_PUBLIC_COLLAB_HOST?.replace(/^https:\/\//i, "").replace(/\/$/, "")))
     problems.push(
       "NEXT_PUBLIC_COLLAB_HOST must be a hosted hostname with an optional port.",
     );
