@@ -1,11 +1,16 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/db";
 import { commentMessage, commentThread, document, user, workspaceMember } from "@/db/schema";
 import { withWriteAccess } from "@/lib/documents/server";
 import { isUuid } from "@/lib/workspaces/access";
-import type { CommentAnchor, Thread } from "./types";
+import {
+  MAX_SUGGESTION_LENGTH,
+  type CommentAnchor,
+  type SuggestionDecision,
+  type Thread,
+} from "./types";
 import { CommentInputError, messageBody, validateAnchor } from "./validation";
 
 const mentionedUser = alias(user, "mentioned_user");
@@ -70,6 +75,8 @@ export async function listThreadsForUser(
         start: commentThread.start,
         end: commentThread.end,
         resolved: commentThread.resolved,
+        suggestion: commentThread.suggestion,
+        decision: commentThread.decision,
       },
       message: {
         id: commentMessage.id,
@@ -107,6 +114,9 @@ export async function listThreadsForUser(
     let item = threads.get(id);
     if (!item) {
       item = { id, resolved, anchor: { quote, start, end }, messages: [] };
+      if (thread.suggestion !== null) {
+        item.suggestion = { replacement: thread.suggestion, decision: thread.decision };
+      }
       threads.set(id, item);
     }
     item.messages.push({
@@ -125,14 +135,64 @@ export async function createThreadForUser(
   body: string,
   mentionUserId?: string,
 ) {
+  await createDiscussion(userId, documentId, anchor, {
+    kind: "comment",
+    body: messageBody(body),
+    mentionUserId,
+  });
+}
+
+export async function createSuggestionForOwner(
+  userId: string,
+  documentId: string,
+  anchor: CommentAnchor,
+  replacement: string,
+): Promise<void> {
+  if (
+    typeof replacement !== "string" ||
+    !replacement.trim() ||
+    replacement.length > MAX_SUGGESTION_LENGTH ||
+    replacement.includes("\0") ||
+    replacement.includes("\v") ||
+    replacement.includes("\f") ||
+    /[\r\n\u0085\u2028\u2029]/u.test(replacement)
+  ) {
+    throw new CommentInputError("The suggestion must be a single line of up to 2,000 characters.");
+  }
+  await createDiscussion(userId, documentId, anchor, { kind: "suggestion", replacement });
+}
+
+async function createDiscussion(
+  userId: string,
+  documentId: string,
+  anchor: CommentAnchor,
+  entry:
+    | { kind: "comment"; body: string; mentionUserId?: string }
+    | { kind: "suggestion"; replacement: string },
+) {
   validateAnchor(anchor);
-  const text = messageBody(body);
   await withWriteAccess(
     userId,
     { kind: "document", id: documentId },
     async (tx, workspaceId) => {
-      await checkRecipient(tx, workspaceId, userId, mentionUserId);
-      // Only take anchor fields from the browser. The session determines the author.
+      if (entry.kind === "suggestion") {
+        // withWriteAccess holds a share lock on this membership until commit.
+        // Recheck ownership here in case it changed during the provider call.
+        const [owner] = await tx
+          .select({ id: workspaceMember.id })
+          .from(workspaceMember)
+          .where(
+            and(
+              eq(workspaceMember.workspaceId, workspaceId),
+              eq(workspaceMember.userId, userId),
+              eq(workspaceMember.role, "owner"),
+            ),
+          );
+        if (!owner) throw new CommentInputError("Only the workspace owner can request suggestions.");
+      } else {
+        await checkRecipient(tx, workspaceId, userId, entry.mentionUserId);
+      }
+      // Ordinary comments cannot supply a suggestion or decision via the anchor.
       const [created] = await tx
         .insert(commentThread)
         .values({
@@ -140,17 +200,18 @@ export async function createThreadForUser(
           quote: anchor.quote,
           start: anchor.start,
           end: anchor.end,
+          suggestion: entry.kind === "suggestion" ? entry.replacement : null,
           createdBy: userId,
         })
         .returning({ id: commentThread.id });
-      await tx
-        .insert(commentMessage)
-        .values({
-          threadId: created.id,
-          body: text,
-          createdBy: userId,
-          mentionedUserId: mentionUserId,
-        });
+      await tx.insert(commentMessage).values({
+        threadId: created.id,
+        body: entry.kind === "suggestion"
+          ? "Requested an AI suggestion for this passage."
+          : entry.body,
+        createdBy: userId,
+        mentionedUserId: entry.kind === "comment" ? entry.mentionUserId : undefined,
+      });
     },
   );
 }
@@ -175,11 +236,12 @@ export async function replyToThreadForUser(
       await checkRecipient(tx, workspaceId, userId, mentionUserId);
       // Serialize replies with resolution, so a closed thread cannot gain a reply.
       const [thread] = await tx
-        .select({ resolved: commentThread.resolved })
+        .select({ resolved: commentThread.resolved, decision: commentThread.decision })
         .from(commentThread)
         .where(threadScope(documentId, threadId))
         .for("update");
       if (!thread) throw new CommentInputError("Thread unavailable.");
+      if (thread.decision) throw new CommentInputError("This suggestion has already been reviewed.");
       if (thread.resolved) throw new CommentInputError("Reopen this thread before replying.");
       await tx
         .insert(commentMessage)
@@ -199,8 +261,43 @@ export async function setThreadResolvedForUser(
     const [thread] = await tx
       .update(commentThread)
       .set({ resolved })
-      .where(threadScope(documentId, threadId))
+      .where(and(threadScope(documentId, threadId), isNull(commentThread.suggestion)))
       .returning({ id: commentThread.id });
     if (!thread) throw new CommentInputError("Thread unavailable.");
+  });
+}
+
+export async function decideSuggestionForUser(
+  userId: string,
+  documentId: string,
+  threadId: string,
+  decision: SuggestionDecision,
+): Promise<void> {
+  if (decision !== "approved" && decision !== "dismissed") {
+    throw new CommentInputError("Choose whether to approve or dismiss this suggestion.");
+  }
+  await withWriteAccess(userId, { kind: "document", id: documentId }, async (tx) => {
+    // Concurrent reviewers compete for the same pending row. Only the winner
+    // records a message. Applying approved text belongs to the live editor.
+    const [reviewed] = await tx
+      .update(commentThread)
+      .set({ decision, resolved: true })
+      .where(
+        and(
+          threadScope(documentId, threadId),
+          isNotNull(commentThread.suggestion),
+          isNull(commentThread.decision),
+          eq(commentThread.resolved, false),
+        ),
+      )
+      .returning({ id: commentThread.id });
+    if (!reviewed) {
+      throw new CommentInputError("This suggestion is unavailable or has already been reviewed.");
+    }
+    await tx.insert(commentMessage).values({
+      threadId: reviewed.id,
+      body: decision === "approved" ? "Approved the suggestion." : "Dismissed the suggestion.",
+      createdBy: userId,
+    });
   });
 }
