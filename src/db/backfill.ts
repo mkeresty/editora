@@ -15,11 +15,12 @@ type StoredRow = { id: string } & Record<string, string | null>;
 // nor the failed value (including its row id) belongs in deployment logs.
 export class BackfillError extends Error {}
 
-// Migration 0006 adds one generated, unique lookup column per table below.
+// The storage migrations add one generated, unique lookup column per table below.
 const lookupColumns: Record<string, string> = {
   user: "email",
   workspace: "slug",
   workspace_invite: "token",
+  github_source: "identity",
 };
 
 function duplicateLookup(table: string, column: string) {

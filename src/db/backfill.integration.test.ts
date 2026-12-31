@@ -52,6 +52,7 @@ describe.skipIf(!localUrl)("offline encryption backfill", () => {
       ["user", "email"],
       ["workspace", "slug"],
       ["workspace_invite", "token"],
+      ["github_source", "identity"],
     ]) {
       const lookup = column + "_lookup";
       await sql`alter table ${sql(table)} add column ${sql(lookup)} text generated always as

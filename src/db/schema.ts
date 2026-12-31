@@ -205,6 +205,21 @@ export const document = pgTable(
   ],
 );
 
+/** One immutable import base per document. Repository credentials never enter this table. */
+export const githubSource = pgTable("github_source", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  documentId: uuid("document_id").notNull().unique()
+    .references(() => document.id, { onDelete: "cascade" }),
+  // Authenticated JSON tuple of workspace ID, repository ID, branch and path.
+  identity: protectedText("github_source", "identity").notNull(),
+  identityLookup: text("identity_lookup").generatedAlwaysAs(
+    sql`case when left("identity", 4) = 'ed1:' then split_part("identity", ':', 2) end`,
+  ).unique(),
+  repository: protectedText("github_source", "repository").notNull(),
+  commitSha: protectedText("github_source", "commit_sha").notNull(),
+  blobSha: protectedText("github_source", "blob_sha").notNull(),
+});
+
 export const documentVersion = pgTable(
   "document_version",
   {

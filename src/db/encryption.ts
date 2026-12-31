@@ -21,12 +21,14 @@ export const protectedColumns: Record<string, readonly string[]> = {
   document_version: ["title", "content_md"],
   comment_thread: ["quote", "start_position", "end_position"],
   comment_message: ["body"],
+  github_source: ["identity", "repository", "commit_sha", "blob_sha"],
 };
 
 const indexed = new Set([
   "user.email",
   "workspace.slug",
   "workspace_invite.token",
+  "github_source.identity",
 ]);
 
 function master(value = process.env.CONTENT_ENCRYPTION_KEY) {
