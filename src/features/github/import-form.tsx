@@ -5,6 +5,12 @@ import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
   Field,
   FieldDescription,
   FieldError,
@@ -13,18 +19,43 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import {
   importGithubAction,
+  prepareGithubFileAction,
   publishGithubAction,
   type ImportState,
+  type NewFileState,
 } from "./actions";
 
-export function GithubImportForm({ workspaceId }: { workspaceId: string }) {
-  const [result, action, pending] = useActionState(
+type Note = { id: string; title: string };
+
+export function GithubImportForm({
+  workspaceId,
+  notes,
+}: {
+  workspaceId: string;
+  notes?: Note[];
+}) {
+  const [create, setCreate] = useState(false);
+  const [documentId, setDocumentId] = useState("");
+  const [preview, prepare, preparing] = useActionState(
+    prepareGithubFileAction.bind(null, workspaceId),
+    null,
+  );
+  const [comparison, compare, comparing] = useActionState(
     importGithubAction.bind(null, workspaceId),
     null,
   );
+  const pending = comparing || preparing;
+  const result: NewFileState | ImportState = create ? preview : comparison;
+  const noteAvailable = notes?.some((note) => note.id === documentId);
+  const titles = new Map<string, number>();
+  for (const note of notes ?? []) {
+    const title = note.title || "Untitled";
+    titles.set(title, (titles.get(title) ?? 0) + 1);
+  }
   const [edited, setEdited] = useState(false);
   const [fields, setFields] = useState({
     repository: "",
@@ -42,112 +73,202 @@ export function GithubImportForm({ workspaceId }: { workspaceId: string }) {
   }
   return (
     <>
-      <form
-        action={action}
-        onChange={() => setEdited(true)}
-        onSubmit={() => setEdited(false)}
-      >
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="repository">Repository</FieldLabel>
-            <Input
-              {...field("repository")}
-              placeholder="owner/repository"
-              required
-              maxLength={140}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="branch">Branch</FieldLabel>
-            <Input
-              {...field("branch")}
-              placeholder="Default branch"
-              maxLength={255}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="path">Markdown file</FieldLabel>
-            <Input
-              {...field("path")}
-              placeholder="docs/getting-started.md"
-              required
-              maxLength={1024}
-            />
-            <FieldDescription>
-              Enter the exact path from the repository root. Files can be up to
-              512 KiB.
-            </FieldDescription>
-          </Field>
-          <Button type="submit" disabled={pending}>
-            {pending && <Spinner />}
-            {pending ? "Reading file…" : "Import or compare"}
-          </Button>
-          {result &&
-            !edited &&
-            !pending &&
-            ("error" in result ? (
-              <FieldError>{result.error}</FieldError>
-            ) : (
-              <section className="space-y-3 text-sm" aria-live="polite">
-                <p>
-                  This file is already linked to{" "}
+      {notes && (
+        <ToggleGroup
+          aria-label="GitHub action"
+          variant="outline"
+          spacing={0}
+          disabled={pending}
+          value={[create ? "create" : "import"]}
+          onValueChange={([value]) => {
+            if (!value) return;
+            setCreate(value === "create");
+            setEdited(true);
+          }}
+        >
+          <ToggleGroupItem value="import">Import existing</ToggleGroupItem>
+          <ToggleGroupItem value="create">Publish new file</ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      {create && !notes?.length ? (
+        <Empty role="status">
+          <EmptyHeader>
+            <EmptyTitle>No unlinked notes</EmptyTitle>
+            <EmptyDescription>
+              <Link href="/app">Create a note</Link> in this workspace or choose
+              Import existing to compare a linked file.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <form
+          action={create ? prepare : compare}
+          onChange={() => setEdited(true)}
+          onSubmit={() => setEdited(false)}
+        >
+          <FieldGroup>
+            {create && (
+              <Field>
+                <FieldLabel htmlFor="documentId">Workspace note</FieldLabel>
+                <select
+                  className="h-9 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
+                  id="documentId"
+                  name="documentId"
+                  value={noteAvailable ? documentId : ""}
+                  onChange={(event) => setDocumentId(event.target.value)}
+                  required
+                >
+                  <option value="" disabled>
+                    Choose a note
+                  </option>
+                  {notes?.map((note) => {
+                    const title = note.title || "Untitled";
+                    return (
+                      <option key={note.id} value={note.id}>
+                        {titles.get(title) === 1
+                          ? title
+                          : title + " (" + note.id.slice(0, 8) + ")"}
+                      </option>
+                    );
+                  })}
+                </select>
+                <FieldDescription>
+                  Only notes without a GitHub file are listed.
+                </FieldDescription>
+              </Field>
+            )}
+            <Field>
+              <FieldLabel htmlFor="repository">Repository</FieldLabel>
+              <Input
+                {...field("repository")}
+                placeholder="owner/repository"
+                required
+                maxLength={140}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="branch">Branch</FieldLabel>
+              <Input
+                {...field("branch")}
+                placeholder="Default branch"
+                maxLength={255}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="path">Markdown file</FieldLabel>
+              <Input
+                {...field("path")}
+                placeholder="docs/getting-started.md"
+                required
+                maxLength={1024}
+              />
+              <FieldDescription>
+                {create
+                  ? "Include the folders and filename, such as notes/design/overview.md. Existing files cannot be overwritten."
+                  : "Enter the exact path from the repository root. Files can be up to 512 KiB."}
+              </FieldDescription>
+            </Field>
+            <Button type="submit" disabled={pending}>
+              {pending && <Spinner />}
+              {create
+                ? preparing
+                  ? "Checking path…"
+                  : "Preview new file"
+                : comparing
+                  ? "Reading file…"
+                  : "Import or compare"}
+            </Button>
+            {result &&
+              (!create || noteAvailable) &&
+              !edited &&
+              !pending &&
+              ("error" in result ? (
+                <FieldError>{result.error}</FieldError>
+              ) : "contentMd" in result ? (
+                <section
+                  className="flex flex-col gap-2 text-sm"
+                  aria-live="polite"
+                >
+                  <h2 className="font-medium">Saved Markdown</h2>
                   <Link
-                    className="underline"
-                    href={"/app/doc/" + result.documentId}
+                    className="underline wrap-anywhere"
+                    href={"/app/doc/" + documentId}
                   >
-                    {result.title}
+                    {result.title || "Untitled"}
                   </Link>
-                  . Your draft is unchanged.
-                </p>
-                <p>
-                  {result.upstreamChanged
-                    ? "The file on GitHub has changed since the last import or commit. Compare and reconcile the changes on GitHub before publishing."
-                    : "The GitHub file still matches the last import or commit."}
-                </p>
-                {result.changes === null ? (
-                  <p>The change is too large to preview.</p>
-                ) : !result.changes.length ? (
-                  <p>The saved draft matches GitHub.</p>
-                ) : (
-                  <>
-                    <h2 className="font-medium">
-                      GitHub (−) and saved draft (+)
-                    </h2>
-                    <div
-                      className="max-h-72 overflow-auto rounded-lg border bg-background py-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere"
-                      tabIndex={0}
+                  <pre
+                    className="max-h-72 overflow-auto rounded-lg border bg-background p-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere"
+                    tabIndex={0}
+                  >
+                    {result.contentMd}
+                  </pre>
+                </section>
+              ) : (
+                <section
+                  className="flex flex-col gap-3 text-sm"
+                  aria-live="polite"
+                >
+                  <p>
+                    This file is already linked to{" "}
+                    <Link
+                      className="underline"
+                      href={"/app/doc/" + result.documentId}
                     >
-                      {result.changes.map(({ kind, text }, index) => (
-                        <div
-                          key={index}
-                          className={cn(
-                            "px-2",
-                            kind === "added" &&
-                              "bg-accent text-accent-foreground",
-                            kind === "removed" && "bg-destructive/10",
-                            kind === "omitted" && "text-muted-foreground",
-                          )}
-                        >
-                          {kind === "added"
-                            ? "+ "
-                            : kind === "removed"
-                              ? "− "
-                              : "  "}
-                          {text}
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </section>
-            ))}
-        </FieldGroup>
-      </form>
+                      {result.title}
+                    </Link>
+                    . Your draft is unchanged.
+                  </p>
+                  <p>
+                    {result.upstreamChanged
+                      ? "The file on GitHub has changed since the last import or commit. Compare and reconcile the changes on GitHub before publishing."
+                      : "The GitHub file still matches the last import or commit."}
+                  </p>
+                  {result.changes === null ? (
+                    <p>The change is too large to preview.</p>
+                  ) : !result.changes.length ? (
+                    <p>The saved draft matches GitHub.</p>
+                  ) : (
+                    <>
+                      <h2 className="font-medium">
+                        GitHub (−) and saved draft (+)
+                      </h2>
+                      <div
+                        className="max-h-72 overflow-auto rounded-lg border bg-background py-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere"
+                        tabIndex={0}
+                      >
+                        {result.changes.map(({ kind, text }, index) => (
+                          <div
+                            key={index}
+                            className={cn(
+                              "px-2",
+                              kind === "added" &&
+                                "bg-accent text-accent-foreground",
+                              kind === "removed" && "bg-destructive/10",
+                              kind === "omitted" && "text-muted-foreground",
+                            )}
+                          >
+                            {kind === "added"
+                              ? "+ "
+                              : kind === "removed"
+                                ? "− "
+                                : "  "}
+                            {text}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </section>
+              ))}
+          </FieldGroup>
+        </form>
+      )}
       {!pending && !edited && result && "review" in result && result.review && (
         <PublishForm
           key={result.review.receipt}
           workspaceId={workspaceId}
           review={result.review}
+          create={create}
         />
       )}
     </>
@@ -157,8 +278,10 @@ export function GithubImportForm({ workspaceId }: { workspaceId: string }) {
 function PublishForm({
   workspaceId,
   review,
+  create,
 }: {
   workspaceId: string;
+  create: boolean;
   review: NonNullable<Extract<ImportState, { documentId: string }>["review"]>;
 }) {
   const [result, action, pending] = useActionState(
@@ -171,6 +294,15 @@ function PublishForm({
     ) : (
       <p role="status" className="text-sm">
         Committed to GitHub.{" "}
+        {create && (
+          <>
+            The note now links to{" "}
+            <strong className="wrap-anywhere">
+              {review.repository}/{review.path}
+            </strong>{" "}
+            on <strong className="wrap-anywhere">{review.branch}</strong>.{" "}
+          </>
+        )}
         <a
           className="underline"
           href={`https://github.com/${review.repository}/commit/${result.commit}`}
@@ -186,8 +318,8 @@ function PublishForm({
         <section className="flex flex-col gap-2 text-sm wrap-anywhere">
           <h2 className="font-medium">Commit the saved draft</h2>
           <p>
-            Update <strong>{review.path}</strong> on branch{" "}
-            <strong>{review.branch}</strong> in{" "}
+            {create ? "Create" : "Update"} <strong>{review.path}</strong> on
+            branch <strong>{review.branch}</strong> in{" "}
             <strong>{review.repository}</strong> at{" "}
             {review.commitSha.slice(0, 7)}.
           </p>

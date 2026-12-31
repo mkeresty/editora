@@ -11,6 +11,7 @@ import {
   githubConfigured,
   getGithubToken,
 } from "@/lib/github/auth";
+import { listUnlinkedNotes } from "@/lib/github/source";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 
 export default async function GithubPage({
@@ -46,7 +47,7 @@ export default async function GithubPage({
         <div className="flex flex-col gap-3">
           <GitBranchIcon className="size-6" />
           <h1 className="font-heading text-2xl font-semibold tracking-tight">
-            Import from GitHub
+            GitHub files
           </h1>
           {workspace && (
             <>
@@ -59,7 +60,7 @@ export default async function GithubPage({
                 Editora autosaves only to this workspace. Import the same file
                 again to compare changes without replacing either copy.{" "}
                 {publishEnabled
-                  ? "To update GitHub, connect the publisher, review the changes and approve a commit to the selected branch."
+                  ? "To create or update a Markdown file, connect the publisher, review the changes and approve a commit to the selected branch."
                   : "This connection can only read files from GitHub."}
               </p>
             </>
@@ -77,8 +78,8 @@ export default async function GithubPage({
               {publishEnabled &&
                 (canPublish ? (
                   <p className="text-sm">
-                    Publisher connected. Compare a linked file to review a
-                    commit. Only the saved draft can be published.
+                    Publisher connected. Each note links to one branch and file.
+                    You can use different repositories in this workspace.
                   </p>
                 ) : (
                   <form
@@ -102,7 +103,15 @@ export default async function GithubPage({
                     </Button>
                   </form>
                 ))}
-              <GithubImportForm workspaceId={workspace.id} />
+              <GithubImportForm
+                key={workspace.id}
+                workspaceId={workspace.id}
+                notes={
+                  canPublish
+                    ? await listUnlinkedNotes(userId, workspace.id)
+                    : undefined
+                }
+              />
               <form action={disconnectGithub}>
                 <Button variant="outline" type="submit">
                   End GitHub session
