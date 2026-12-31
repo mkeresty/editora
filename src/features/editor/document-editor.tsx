@@ -1,6 +1,7 @@
 "use client";
 
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { Selection } from "@tiptap/pm/state";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import TaskItem from "@tiptap/extension-task-item";
@@ -838,6 +839,38 @@ function ReadyEditor({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onMouseDown={(event) => {
+          if (!editor?.isEditable || editor.isDestroyed || isSourceMode ||
+              event.button !== 0 || event.shiftKey || event.metaKey ||
+              event.ctrlKey || event.altKey || !(event.target instanceof Element)) return;
+          const root = editor.view.dom;
+          // Only handle blank canvas, never a click inside text, controls or a link.
+          if (!event.target.contains(root)) return;
+          const y = event.clientY;
+          const last = root.lastElementChild;
+          if (!last || y < root.getBoundingClientRect().top) return;
+          if (y >= last.getBoundingClientRect().bottom) {
+            event.preventDefault();
+            editor.commands.focus("end", { scrollIntoView: false });
+            return;
+          }
+          // A block margin belongs to the line immediately above it.
+          if (event.target !== root) return;
+          for (const block of root.children) {
+            const rect = block.getBoundingClientRect();
+            if (y < rect.top) {
+              const before = editor.view.posAtDOM(block, 0) - 1;
+              const selection = Selection.findFrom(editor.state.doc.resolve(before), -1, true);
+              if (selection) {
+                event.preventDefault();
+                editor.view.dispatch(editor.state.tr.setSelection(selection));
+                editor.view.focus();
+              }
+              break;
+            }
+            if (y <= rect.bottom) break;
+          }
+        }}
         className="min-h-0 flex-1 overflow-y-auto bg-editor-background"
       >
         <div className="mx-auto w-full max-w-[760px] px-6 pt-9 pb-15 sm:px-10">
@@ -853,7 +886,7 @@ function ReadyEditor({
             placeholder="Untitled"
             aria-label="Document title"
             style={{ fontSize: `${2.6875 - 0.95 * scrollProgress}rem` }}
-            className="mb-3.5 w-full bg-transparent font-heading leading-[1.05] font-medium tracking-[-0.045em] text-editor-foreground outline-none transition-[font-size] duration-75 ease-out placeholder:text-muted-foreground/60"
+            className="mb-2 block w-full bg-transparent font-heading leading-[1.35] font-medium tracking-[-0.045em] text-editor-foreground outline-none transition-[font-size] duration-75 ease-out placeholder:text-muted-foreground/60"
           />
           {sharedTitle !== null && canEdit ? (
             <div role="alert" className="mb-4 flex flex-col gap-3 rounded-lg border bg-muted p-4 text-sm">

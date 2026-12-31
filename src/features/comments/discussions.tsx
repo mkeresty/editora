@@ -1,6 +1,7 @@
 "use client";
 
 import type { HocuspocusProvider } from "@hocuspocus/provider";
+import { BubbleMenu } from "@tiptap/react/menus";
 import type { Editor } from "@tiptap/core";
 import {
   AtSignIcon,
@@ -328,17 +329,35 @@ export function Discussions({
           AI copyeditor
         </Button>
       )}
+      {canEdit && !source && !open && (
+        <BubbleMenu
+          editor={editor}
+          updateDelay={100}
+          options={{ placement: "top", offset: 8 }}
+          shouldShow={() => editor.isFocused && !!getCommentAnchor(editor)}
+        >
+          <Button
+            size="sm"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => changeOpen(true)}
+          >
+            <MessageSquareTextIcon data-icon="inline-start" />
+            Add comment
+          </Button>
+        </BubbleMenu>
+      )}
       <SheetTrigger
         render={
           <Button
             variant="outline"
-            size="icon-sm"
-            title="Comments"
+            size="sm"
+            title="Select text to add a comment, or open existing threads"
             aria-label="Comments"
           />
         }
       >
         <MessageSquareTextIcon />
+        <span className="hidden @lg:inline">Comments</span>
       </SheetTrigger>
       <SheetContent
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
@@ -350,7 +369,7 @@ export function Discussions({
             {source
               ? "Return to the document to select a passage."
               : canEdit
-                ? `Select up to ${MAX_QUOTE_LENGTH} characters in the document to start a thread.`
+                ? `Highlight up to ${MAX_QUOTE_LENGTH} characters in the document, then choose Add comment.`
                 : "You have read-only access to this discussion."}
           </SheetDescription>
         </SheetHeader>
