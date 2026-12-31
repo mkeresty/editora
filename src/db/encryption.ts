@@ -19,7 +19,7 @@ export const protectedColumns: Record<string, readonly string[]> = {
   folder: ["name"],
   document: ["title", "content_md", "ydoc_state"],
   document_version: ["title", "content_md"],
-  comment_thread: ["quote", "start_position", "end_position"],
+  comment_thread: ["quote", "start_position", "end_position", "suggestion"],
   comment_message: ["body"],
   github_source: ["identity", "repository", "commit_sha", "blob_sha"],
 };

@@ -1,6 +1,9 @@
 export const MAX_ANCHOR_LENGTH = 2048;
 export const MAX_QUOTE_LENGTH = 1000;
 export const MAX_MESSAGE_LENGTH = 4000;
+export const MAX_SUGGESTION_LENGTH = 2000;
+
+export type SuggestionDecision = "approved" | "dismissed";
 
 export type CommentAnchor = {
   quote: string;
@@ -21,6 +24,7 @@ export type Thread = {
   id: string;
   anchor: CommentAnchor;
   resolved: boolean;
+  suggestion?: { replacement: string; decision: SuggestionDecision | null };
   messages: ThreadMessage[];
 };
 

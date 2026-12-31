@@ -57,6 +57,13 @@
       "when": 1798680292795,
       "tag": "0007_github_source",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798680971029,
+      "tag": "0008_thread_suggestions",
+      "breakpoints": true
     }
   ]
 }

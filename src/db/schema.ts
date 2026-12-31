@@ -251,6 +251,8 @@ export const commentThread = pgTable(
     quote: protectedText("comment_thread", "quote").notNull(),
     start: protectedText("comment_thread", "start_position"),
     end: protectedText("comment_thread", "end_position"),
+    suggestion: protectedText("comment_thread", "suggestion"),
+    decision: text("decision", { enum: ["approved", "dismissed"] }),
     resolved: boolean("resolved").notNull().default(false),
     createdBy: text("created_by")
       .notNull()
@@ -260,6 +262,11 @@ export const commentThread = pgTable(
   (table) => [
     index("comment_thread_document_idx").on(table.documentId, table.createdAt),
     check("comment_thread_anchor_pair", sql`(${table.start} IS NULL) = (${table.end} IS NULL)`),
+    check(
+      "comment_thread_suggestion_state",
+      sql`(${table.decision} IS NULL OR (${table.suggestion} IS NOT NULL AND ${table.decision} IN ('approved', 'dismissed')))
+          AND (${table.suggestion} IS NULL OR ${table.resolved} = (${table.decision} IS NOT NULL))`,
+    ),
   ],
 );
 
