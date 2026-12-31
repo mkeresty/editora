@@ -56,6 +56,16 @@ function httpEndpoint(value: string | undefined) {
   return url;
 }
 
+/** Enforce transport at the point of use, including self-hosted Next servers. */
+export function authServiceUrl(env: Environment): string | null {
+  const url = httpEndpoint(env.NEON_AUTH_BASE_URL);
+  if (!url || env.NODE_TLS_REJECT_UNAUTHORIZED === "0") return null;
+  const local = loopback(url.hostname);
+  if (url.protocol !== "https:" && (!local || env.VERCEL_ENV)) return null;
+  if (env.VERCEL_ENV === "production" && !remoteHost(url.hostname)) return null;
+  return env.NEON_AUTH_BASE_URL ?? null;
+}
+
 // Catch short, repeated and placeholder values. Secrets should be generated
 // independently with a cryptographically secure generator.
 function strongSecret(value: string | undefined) {
@@ -96,9 +106,9 @@ export function deploymentErrors(env: Environment): string[] {
   if (!env.VERCEL_ENV) return [];
   const problems: string[] = [];
   if (env.VERCEL_ENV !== "production") {
-    if (!env.NEON_AUTH_BASE_URL || !env.NEON_AUTH_COOKIE_SECRET)
+    if (!authServiceUrl(env) || !env.NEON_AUTH_COOKIE_SECRET)
       problems.push(
-        "Neon Auth requires NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET.",
+        "Neon Auth requires an HTTPS NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET.",
       );
     return problems;
   }
@@ -107,8 +117,7 @@ export function deploymentErrors(env: Environment): string[] {
     problems.push(
       "DATABASE_URL must target hosted PostgreSQL with sslmode=require, verify-ca or verify-full.",
     );
-  const auth = httpEndpoint(env.NEON_AUTH_BASE_URL);
-  if (!auth || auth.protocol !== "https:" || !remoteHost(auth.hostname))
+  if (!authServiceUrl(env))
     problems.push("NEON_AUTH_BASE_URL must be a hosted HTTPS endpoint.");
   if (!hostedCollabHost(env.NEXT_PUBLIC_COLLAB_HOST))
     problems.push(

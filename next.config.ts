@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
     browserToTerminal: false,
   },
   async headers() {
-    return [
+    const privateRoutes = [
       "/app/:path*",
       "/join/:path*",
       "/api/:path*",
@@ -27,6 +27,15 @@ const nextConfig: NextConfig = {
         },
       ],
     }));
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+        ],
+      },
+      ...privateRoutes,
+    ];
   },
 };
 

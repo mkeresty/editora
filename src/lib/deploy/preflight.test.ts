@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
+  authServiceUrl,
   collaborationSettings,
   deploymentErrors,
   hostedDatabaseOptions,
@@ -103,6 +104,38 @@ describe("production deployment preflight", () => {
         NEON_AUTH_COOKIE_SECRET: production.NEON_AUTH_COOKIE_SECRET,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("authentication transport", () => {
+  it("requires verified HTTPS for remote sign-in, including outside Vercel", () => {
+    const url = "https://auth.example.org/branch/auth";
+    expect(authServiceUrl({ NEON_AUTH_BASE_URL: url })).toBe(url);
+    expect(
+      authServiceUrl({
+        NEON_AUTH_BASE_URL: url,
+        NODE_TLS_REJECT_UNAUTHORIZED: "0",
+      }),
+    ).toBeNull();
+    for (const value of [
+      "http://auth.example.org/auth",
+      "http://localhost.example.org/auth",
+      "http://127.0.0.1@example.org/auth",
+      "https://secret@example.org/auth",
+      "https://auth.example.org/auth?token=secret",
+    ]) {
+      expect(authServiceUrl({ NEON_AUTH_BASE_URL: value })).toBeNull();
+    }
+  });
+
+  it("limits the unencrypted fixture exception to local loopback", () => {
+    const url = "http://127.0.0.1:3198/auth";
+    expect(authServiceUrl({ NEON_AUTH_BASE_URL: url })).toBe(url);
+    for (const VERCEL_ENV of ["preview", "production"]) {
+      const env = { ...production, VERCEL_ENV, NEON_AUTH_BASE_URL: url };
+      expect(authServiceUrl(env)).toBeNull();
+      expect(deploymentErrors(env).join(" ")).toContain("NEON_AUTH_BASE_URL");
+    }
   });
 });
 
