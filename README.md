@@ -61,3 +61,7 @@ In a second terminal run `bun run dev` and visit [localhost](http://localhost:30
 - [Deployment, encryption and recovery](DEPLOYMENT.md)
 - [Monitoring](MONITORING.md) and [room load tests](ROOM-LOAD.md)
 - [Launch tracker](LAUNCH.md)
+
+## License
+
+Editora is licensed under the [MIT License](LICENSE).
