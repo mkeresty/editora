@@ -31,3 +31,20 @@ The first complete pass exits successfully. A failing group retries after three 
 The workflow is manual. No recurring runs, paging integration or external notifications are configured here. A failed job by itself does not establish that an operator receives alerts.
 
 For continuous coverage, use a monitor independent of the application host with a timeout above 44 seconds, and route room log events separately. A five-minute cadence runs 288 probes per day. It can consume hosted runner minutes and keep a sleeping service awake. Scheduled CI can also be delayed. Choose a budget and alert recipient before enabling a schedule. Test delivery and recovery with an isolated staging outage, including a save failure while the public page remains healthy. Record receipt and time to recovery before marking hosted alerting complete.
+
+## Beta analytics
+
+Open **Web Analytics** in the Vercel project for homepage visitors, pageviews and referring domains. Enable Web Analytics and automatic system environment variables on the project before deploying. The client only runs when `NEXT_PUBLIC_VERCEL_ENV=production`. It sends the bare homepage URL, skips referrers containing paths or parameters, and disables automatic navigation tracking. No analytics code runs on a direct visit to a workspace, authentication flow, invitation or guest link. Both homepage metrics respect Do Not Track and Global Privacy Control.
+
+Run the report from a trusted checkout with the target `DATABASE_URL`. It needs read access to the app tables and, on Neon, the managed users table. Do not paste credentials into command history.
+
+```sh
+bun run metrics 7
+```
+
+The report returns up to 366 UTC days including today, newest first. It prints only daily totals.
+
+- **Edited demo visits** count the first title or body change per homepage visit. A reload starts a new visit. The browser sends an empty same-origin POST without credentials. Only a date and total are stored. Requests are limited to 120 per minute per running instance. Blockers, automation and throttling can affect the count.
+- **Signups** count new Neon identities, including unverified accounts. Loopback tests use local profiles.
+- **First document**, **first workspace invite link** and **first GitHub folder** count creators reaching each milestone. Imports count. Opening the invite dialog can generate a link before it is sent. **First teammate joined** counts workspaces that gained another member.
+- These milestones are computed from retained records. Deletion, invite rotation or disconnecting a folder can revise past totals. Test activity is included. Daily totals are independent and cannot identify which visitors signed up.

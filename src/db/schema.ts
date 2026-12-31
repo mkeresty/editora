@@ -3,6 +3,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   pgEnum,
@@ -365,3 +366,9 @@ export const documentGuest = pgTable(
     check("guest_invitation_or_grant", sql`(${table.userId} is null) <> (${table.tokenDigest} is null)`),
   ],
 );
+
+// One anonymous total per UTC day. There is no event log or visitor key.
+export const demoEdits = pgTable("demo_edits", {
+  day: date("day").primaryKey(),
+  visits: integer("visits").notNull(),
+});

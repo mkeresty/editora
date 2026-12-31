@@ -34,6 +34,11 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=31536000" },
         ],
       },
+      {
+        source: "/",
+        // A same-origin analytics request must not carry the landing URL's query.
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      },
       ...privateRoutes,
     ];
   },

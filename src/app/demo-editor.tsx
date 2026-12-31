@@ -23,6 +23,7 @@ import {
   MarkdownSource,
   type MarkdownSourceHandle,
 } from "@/features/editor/markdown-source";
+import { recordDemoEdit } from "@/lib/analytics/homepage";
 import { cn } from "@/lib/utils";
 
 const samples = [
@@ -83,6 +84,7 @@ function loadNotes() {
 }
 
 export default function DemoEditor() {
+  const edited = useRef(false);
   const [workspace, setWorkspace] = useState(loadNotes);
   const [revision, setRevision] = useState(0);
   const [confirm, setConfirm] = useState(false);
@@ -181,14 +183,18 @@ export default function DemoEditor() {
         <Draft
           key={revision + "-" + active}
           note={notes[active]}
-          change={(patch) =>
+          change={(patch) => {
+            if (!edited.current) {
+              edited.current = true;
+              recordDemoEdit();
+            }
             update({
               active,
               notes: notes.map((note, i) =>
                 i === active ? { ...note, ...patch } : note,
               ),
-            })
-          }
+            });
+          }}
         />
       </div>
       <p className="mt-4 text-sm text-muted-foreground" role="status">
