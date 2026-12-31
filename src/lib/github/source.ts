@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { lookupDigest } from "@/db/encryption";
 import { document, folder, githubSource, workspaceMember } from "@/db/schema";
+import { githubRepositoryUrl } from "@/features/github/github-url";
 import { recordDocumentVersion } from "@/lib/history/record";
 import { isUuid } from "@/lib/workspaces/access";
 
@@ -86,6 +87,50 @@ function sourceIdentity(workspaceId: string, file: Destination) {
     file.branch,
     file.path,
   ]);
+}
+
+export async function linkedGithubFileUrl(
+  userId: string,
+  workspaceId: string,
+  documentId: string,
+) {
+  if (!isUuid(workspaceId) || !isUuid(documentId)) return null;
+  // Sharing the imported note does not grant access to its repository metadata.
+  const [source] = await db
+    .select({
+      repository: githubSource.repository,
+      identity: githubSource.identity,
+    })
+    .from(githubSource)
+    .innerJoin(document, eq(document.id, githubSource.documentId))
+    .innerJoin(
+      workspaceMember,
+      eq(document.workspaceId, workspaceMember.workspaceId),
+    )
+    .where(and(owner(userId, workspaceId), eq(document.id, documentId)))
+    .limit(1);
+  if (!source) return null;
+
+  try {
+    const identity: unknown = JSON.parse(source.identity);
+    if (!Array.isArray(identity) || identity.length !== 4) return null;
+    const [workspace, repoId, branch, path] = identity;
+    if (
+      workspace !== workspaceId ||
+      typeof repoId !== "string" ||
+      !/^[1-9]\d*$/.test(repoId) ||
+      typeof branch !== "string" ||
+      typeof path !== "string"
+    )
+      return null;
+    return githubRepositoryUrl(source.repository, {
+      branch,
+      path,
+      kind: "blob",
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function linkedDirectoryNotes(

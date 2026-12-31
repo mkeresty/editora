@@ -234,6 +234,14 @@ test("a linked draft requires a separate publisher, current diff and explicit ap
     await expect(page.getByText(/Saved \d/)).toBeVisible();
   };
   await expect(page.locator(".tiptap-prose h1")).toHaveText("Original");
+  const source = page.getByRole("link", { name: "Open on GitHub", exact: true });
+  await expect(source).toHaveAttribute(
+    "href",
+    "https://github.com/fixtures/handbook/blob/main/guide.md",
+  );
+  await expect(source).toHaveAttribute("target", "_blank");
+  await expect(source).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(source).toHaveAttribute("data-command", "openGithubFile");
   await edit("# Draft");
   await page.goto(github);
   await compare();

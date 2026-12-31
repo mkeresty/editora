@@ -5,6 +5,8 @@ import { draftKeyFor } from "@/features/editor/draft-key";
 import { BrowserEditor } from "@/features/editor/browser-editor";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { getDocumentForUser } from "@/lib/documents/server";
+import { githubConfigured } from "@/lib/github/auth";
+import { linkedGithubFileUrl } from "@/lib/github/source";
 import { copyeditHostFor } from "@/lib/suggestions/access";
 
 type PageProps = { params: Promise<{ documentId: string }> };
@@ -36,6 +38,10 @@ export default async function DocumentPage({ params }: PageProps) {
         contentMd: doc.contentMd,
         folderName: doc.folderName,
         syncing: doc.syncing,
+        githubFileUrl:
+          doc.role === "owner" && githubConfigured(doc.workspaceId)
+            ? await linkedGithubFileUrl(userId, doc.workspaceId, doc.id)
+            : null,
         authorName: doc.authorName,
         updatedAt: doc.updatedAt,
       }}

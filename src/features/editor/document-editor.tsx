@@ -6,7 +6,7 @@ import { editorExtensions } from "./editor-extensions";
 import { Toolbar, useFormatCommands } from "./editor-toolbar";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
-import { DownloadIcon } from "lucide-react";
+import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
@@ -70,6 +70,7 @@ type DocumentEditorProps = {
     title: string;
     contentMd: string;
     folderName: string | null;
+    githubFileUrl?: string | null;
     syncing?: boolean;
     authorName: string;
     updatedAt: Date;
@@ -723,6 +724,18 @@ function ReadyEditor({
               <span title="Saved changes in this collection can be committed to GitHub automatically.">
                 GitHub auto-sync enabled
               </span>
+            ) : null}
+            {initialDocument.githubFileUrl ? (
+              <a
+                data-command="openGithubFile"
+                href={initialDocument.githubFileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Open on GitHub
+                <ExternalLinkIcon aria-hidden className="size-3" />
+              </a>
             ) : null}
             <span>Owned by {initialDocument.authorName}</span>
             {readingTime ? (

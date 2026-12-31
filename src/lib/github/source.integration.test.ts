@@ -34,6 +34,29 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("GitHub import mapping", () => {
     ).toBeNull();
   });
 
+  it("links only owners to the exact branch and file of a linked note", async () => {
+    const { importRepositoryFile, linkedGithubFileUrl } =
+      await import("./source");
+    const note = await importRepositoryFile(f.owner, f.workspaceId, {
+      ...file,
+      branch: "drafts/next",
+      path: "docs/Précis #2?.md",
+    });
+    const id = note!.documentId;
+    expect(await linkedGithubFileUrl(f.owner, f.workspaceId, id)).toBe(
+      "https://github.com/test/repo/blob/drafts/next/docs/Pr%C3%A9cis%20%232%3F.md",
+    );
+    for (const userId of [f.editor, f.viewer, f.outsider]) {
+      expect(await linkedGithubFileUrl(userId, f.workspaceId, id)).toBeNull();
+    }
+    expect(
+      await linkedGithubFileUrl(f.owner, crypto.randomUUID(), id),
+    ).toBeNull();
+    expect(
+      await linkedGithubFileUrl(f.owner, f.workspaceId, await f.newDocument()),
+    ).toBeNull();
+  });
+
   it("maps a stable repo ID and exact path once and preserves later local edits", async () => {
     const { importRepositoryFile } = await import("./source");
     const run = (overrides: Partial<typeof file> = {}) =>
