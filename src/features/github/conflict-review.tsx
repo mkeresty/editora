@@ -1,5 +1,6 @@
 "use client";
 
+import { diffWordsWithSpace } from "diff";
 import { useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -14,7 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
-import { compareMarkdown, type ChangeBlock } from "@/features/history/compare";
+import { compareMarkdown } from "@/features/history/compare";
 import { cn } from "@/lib/utils";
 import { resolveConflictAction, reviewConflictAction } from "./sync-actions";
 
@@ -22,6 +23,51 @@ type Versions = Extract<
   Awaited<ReturnType<typeof reviewConflictAction>>,
   { ok: true }
 >;
+
+// Refine short replacements without making large documents costly to review.
+function highlight(local: string, remote: string) {
+  const changes = compareMarkdown(local, remote);
+  if (!changes) return null;
+  let budget = 10_000;
+  return changes.map(({ kind, text }, i) => {
+    if (kind !== "added" && kind !== "removed") return { kind, text };
+    const other = changes[kind === "removed" ? i + 1 : i - 1];
+    if (other?.kind === (kind === "added" ? "removed" : "added")) {
+      budget -= text.length + other.text.length;
+      if (budget >= 0) {
+        const words = diffWordsWithSpace(other.text, text, {
+          maxEditLength: 100,
+          timeout: 5,
+        });
+        if (words?.some((part) => part.added)) {
+          return {
+            kind,
+            text: words.map((part, j) =>
+              part.removed ? null : part.added ? (
+                <mark
+                  key={j}
+                  className="bg-accent font-semibold text-accent-foreground"
+                >
+                  {part.value}
+                </mark>
+              ) : (
+                part.value
+              ),
+            ),
+          };
+        }
+      }
+    }
+    return {
+      kind,
+      text: (
+        <mark className="bg-accent font-semibold text-accent-foreground">
+          {text || "↵"}
+        </mark>
+      ),
+    };
+  });
+}
 
 function Version({
   name,
@@ -32,7 +78,7 @@ function Version({
 }: {
   name: "Editora" | "GitHub";
   text: string;
-  changes: ChangeBlock[] | null;
+  changes: ReturnType<typeof highlight>;
   disabled: boolean;
   choose: () => void;
 }) {
@@ -70,8 +116,6 @@ function Version({
                 key={index}
                 className={cn(
                   "min-h-lh px-2",
-                  kind === side &&
-                    "border-l-2 border-primary bg-accent font-semibold text-accent-foreground",
                   kind === "omitted" &&
                     "font-sans text-muted-foreground italic",
                 )}
@@ -107,7 +151,7 @@ export function ConflictReview({
   const [reloaded, setReloaded] = useState(false);
   const [pending, start] = useTransition();
   const changes = useMemo(
-    () => versions && compareMarkdown(versions.local, versions.remote),
+    () => versions && highlight(versions.local, versions.remote),
     [versions],
   );
   const tooLarge = new TextEncoder().encode(draft).length > MAX_MARKDOWN_BYTES;
@@ -150,7 +194,9 @@ export function ConflictReview({
           draft,
         );
         if (!result.ok) return setError(result.error);
-        toast.success("Resolution saved. Automatic sync will resume.");
+        toast.success("Resolution saved. Automatic sync will resume.", {
+          position: "top-center",
+        });
         close();
       } catch {
         setError(
@@ -209,7 +255,7 @@ export function ConflictReview({
           <p className="text-muted-foreground">
             {changes === null
               ? "This change is too large to highlight. Both files are shown in full."
-              : "Highlighted lines differ. Choose a version or combine the edits below."}
+              : "Differences are highlighted. Choose a version or combine the edits below."}
           </p>
           <div className="grid min-w-0 gap-2 @md:grid-cols-2">
             {(["Editora", "GitHub"] as const).map((name) => {
@@ -246,7 +292,7 @@ export function ConflictReview({
               }}
             />
             {tooLarge && (
-              <FieldError>Keep the resolution under 512 KiB.</FieldError>
+              <FieldError>Keep the resolution at or below 512 KiB.</FieldError>
             )}
             <FieldDescription id={id + "-help"}>
               Applying updates the shared note and syncs it to GitHub. Both
