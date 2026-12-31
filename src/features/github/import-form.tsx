@@ -180,7 +180,7 @@ export function GithubImportForm({
                   : "Enter the exact path from the repository root. Files can be up to 512 KiB."}
               </FieldDescription>
             </Field>
-            <Button type="submit" disabled={pending}>
+            <Button data-command={create ? "githubPreview" : "githubCompare"} type="submit" disabled={pending}>
               {pending && <Spinner />}
               {create
                 ? preparing
@@ -325,6 +325,7 @@ function PublishForm({
           className="underline"
           target="_blank"
           rel="noopener noreferrer"
+          data-command="githubCommit"
           href={`https://github.com/${review.repository}/commit/${result.commit}`}
         >
           View commit {result.commit.slice(0, 7)}
@@ -351,6 +352,7 @@ function PublishForm({
         </section>
         <Field orientation="horizontal">
           <input
+            data-command="githubReview"
             type="checkbox"
             id="approve-publish"
             name="approve"

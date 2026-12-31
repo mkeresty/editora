@@ -2,16 +2,44 @@
 
 import {
   FileTextIcon,
-  FolderPlusIcon,
-  HomeIcon,
-  LogOutIcon,
-  MoonStarIcon,
+  GitBranchIcon,
+  KeyboardIcon,
+  UsersIcon,
+  TypeIcon,
   PanelLeftIcon,
-  PlusIcon,
-  UserPlusIcon,
+  FilesIcon,
+  FilePlus,
+  FolderPlus,
+  FileUp,
+  Download,
+  Share,
+  History,
+  Pencil,
+  Copy,
+  FolderInput,
+  Trash2,
+  MessageSquare,
+  Bold,
+  Italic,
+  Strikethrough,
+  Code,
+  Link,
+  Undo,
+  Redo,
+  Bell,
+  Home,
+  UserPlus,
+  LogOut,
+  Moon,
+  Sun,
+  Monitor,
 } from "lucide-react";
+import { defaultFilter } from "cmdk";
+import { useGlobalShortcuts } from "@/lib/shortcuts/use-shortcuts";
+import { useImportMarkdown } from "@/features/documents/import-markdown";
+import { SHORTCUTS, type ShortcutGroup } from "@/lib/shortcuts/registry";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 
@@ -27,7 +55,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
+  CommandShortcut,
 } from "@/components/ui/command";
 import {
   mergeDocumentMatches,
@@ -41,41 +69,147 @@ export type PaletteDocument = { id: string; title: string };
 type Props = {
   workspaceId: string;
   writable: boolean;
+  githubEnabled: boolean;
+  onShowHelp: () => void;
   onHome: () => void;
   documents: PaletteDocument[];
   onInvite?: () => void;
 };
 
-export function CommandPalette(props: Props) {
-  const { isOpen, setOpen } = useCommandPalette();
-  return (
-    <CommandDialog
-      open={isOpen}
-      onOpenChange={(next) => setOpen(next)}
-      className="sm:max-w-xl"
-    >
-      <PaletteContents key={props.workspaceId} {...props} />
-    </CommandDialog>
+const actionIcons: Record<string, typeof FilesIcon> = {
+  newDocument: FilePlus,
+  newCollection: FolderPlus,
+  importMarkdown: FileUp,
+  exportMarkdown: Download,
+  share: Share,
+  history: History,
+  renameDocument: Pencil,
+  duplicateDocument: Copy,
+  moveDocument: FolderInput,
+  deleteDocument: Trash2,
+  comments: MessageSquare,
+  editorBold: Bold,
+  editorItalic: Italic,
+  editorStrike: Strikethrough,
+  editorCode: Code,
+  editorLink: Link,
+  editorUndo: Undo,
+  editorRedo: Redo,
+  mentions: Bell,
+  home: Home,
+  invite: UserPlus,
+  signOut: LogOut,
+  themeLight: Sun,
+  themeDark: Moon,
+  themeSystem: Monitor,
+};
+
+const icons = {
+  Documents: FilesIcon,
+  Editor: TypeIcon,
+  GitHub: GitBranchIcon,
+  General: KeyboardIcon,
+  Workspace: UsersIcon,
+  View: PanelLeftIcon,
+} satisfies Record<ShortcutGroup, typeof FilesIcon>;
+
+// Keep fuzzy document search, but never let a weak fuzzy match run an
+// unrelated command. Stable keywords also work while typing codes one key at a time.
+function rankResult(value: string, input: string, keywords?: string[]) {
+  if (keywords?.[0] !== "action")
+    return defaultFilter(value, input, keywords?.slice(1));
+  const [, id, key, ...aliases] = keywords;
+  const query = input.trim().toLowerCase();
+  if (query.startsWith(":")) return key.startsWith(query) ? 1 : 0;
+  const label = value.toLowerCase();
+  if (label === query) return 1;
+  if (label.startsWith(query)) return 0.95;
+  const text = [label, id, ...aliases].join(" ").toLowerCase();
+  return query.split(/\s+/).every((word) => text.includes(word)) ? 0.8 : 0;
+}
+
+const aliases: Record<string, string[]> = {
+  editorTaskList: ["checklist"],
+  editorCopy: ["copy all text"],
+  editorLink: ["edit link"],
+  editorParagraph: ["body text"],
+  focusMode: ["enter exit"],
+  history: ["versions"],
+  mentions: ["notifications"],
+  invite: ["invite people"],
+  exportMarkdown: ["download .md"],
+  github: ["repository", "sync"],
+  shortcutsHelp: ["hotkeys", "key bindings"],
+};
+
+function control(id: string) {
+  return document.querySelector<HTMLElement>(
+    `[data-command="${id}"]:not(:disabled):not([aria-disabled="true"])`,
   );
 }
 
-// Keep the query and its results inside the dialog lifecycle so reopening the
-// palette always starts with an empty search.
-function PaletteContents({
+const editorEvents = new Set([
+  "save",
+  "editorUndo",
+  "editorRedo",
+  "editorHeading1",
+  "editorHeading2",
+  "editorHeading3",
+  "editorHeading4",
+  "editorParagraph",
+]);
+type Action = () => void;
+
+function contextualAction(id: string): Action | undefined {
+  if (editorEvents.has(id)) {
+    if (!control("editorSource")) return;
+    return () =>
+      window.dispatchEvent(
+        new CustomEvent("editora:editor-action", { detail: id }),
+      );
+  }
+  const target = control(id);
+  if (!target) return;
+  return () => {
+    if (!target.isConnected) return;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      [
+        "githubEnd",
+        "githubStop",
+        "githubAdd",
+        "githubSave",
+        "githubCompare",
+        "githubConnectFolder",
+      ].includes(id)
+    ) {
+      target.focus();
+      if (id === "renameDocument" && target instanceof HTMLInputElement)
+        target.select();
+    } else {
+      target.click();
+    }
+  };
+}
+
+export function CommandPalette({
   workspaceId,
   writable,
-  documents,
+  githubEnabled,
   onInvite,
   onHome,
+  documents,
+  onShowHelp,
 }: Props) {
   const router = useRouter();
+  const { isOpen, setOpen, open } = useCommandPalette();
   const { setTheme } = useTheme();
   const { toggleSidebar } = useSidebar();
-  const { focused, toggle: toggleFocusMode } = useFocusMode();
-  const { mode, setOpen } = useCommandPalette();
-  const [query, setQuery] = useState("");
-  const { matches, loading, failed } = useWorkspaceSearch(workspaceId, query);
-  const options = mergeDocumentMatches(documents, matches);
+  const { focused, toggle } = useFocusMode();
+  const chooseFile = useImportMarkdown(workspaceId);
+  const pending = useRef<Action | null>(null);
 
   async function handleNewDocument(folderId: string | null = null) {
     const result = await createDocumentAction(workspaceId, folderId);
@@ -100,6 +234,122 @@ function PaletteContents({
       router.refresh();
     })();
   }
+
+  const actions: Record<string, Action | undefined> = {
+    palette: () => open("all"),
+    quickOpen: () => open("documents"),
+    shortcutsHelp: onShowHelp,
+    home: onHome,
+    invite: onInvite,
+    signOut: handleSignOut,
+    focusMode: toggle,
+    toggleSidebar,
+    themeDark: () => setTheme("dark"),
+    themeLight: () => setTheme("light"),
+    themeSystem: () => setTheme("system"),
+    ...(writable && {
+      newDocument: () => void handleNewDocument(),
+      newCollection: () =>
+        window.dispatchEvent(new CustomEvent("editora:new-collection")),
+      importMarkdown: chooseFile,
+    }),
+    ...(githubEnabled && {
+      github: () => router.push(`/app/github?workspaceId=${workspaceId}`),
+      githubDirect: () =>
+        router.push(`/app/github/direct?workspaceId=${workspaceId}`),
+    }),
+  };
+
+  function resolve(id: string) {
+    return actions[id] ?? contextualAction(id);
+  }
+
+  // Save and comments already have document-scoped listeners.
+  useGlobalShortcuts(
+    Object.fromEntries(
+      SHORTCUTS.filter(
+        ({ id, keys, displayOnly }) =>
+          !displayOnly &&
+          !keys.key.startsWith(":") &&
+          id !== "comments" &&
+          id !== "save",
+      ).map(({ id }) => [
+        id,
+        () => {
+          if (isOpen) return false;
+          const action = resolve(id);
+          if (!action) return false;
+          action();
+          return true;
+        },
+      ]),
+    ),
+  );
+
+  function select(id: string) {
+    const action = resolve(id);
+    if (!action) return;
+    // Keep native file pickers, links and clipboard access in the user gesture.
+    if (
+      id === "importMarkdown" ||
+      id === "editorCopy" ||
+      control(id) instanceof HTMLAnchorElement
+    )
+      action();
+    else pending.current = action;
+    setOpen(false);
+  }
+
+  return (
+    <CommandDialog
+      filter={rankResult}
+      open={isOpen}
+      onOpenChange={(next) => setOpen(next)}
+      onOpenChangeComplete={(opened) => {
+        if (opened) return;
+        // Let the dialog restore focus before opening another popup or formatting a selection.
+        const action = pending.current;
+        pending.current = null;
+        action?.();
+      }}
+      className="sm:max-w-xl"
+    >
+      <PaletteContents
+        key={workspaceId}
+        {...{ workspaceId, documents, focused, resolve, select }}
+      />
+    </CommandDialog>
+  );
+}
+
+function PaletteContents({
+  workspaceId,
+  documents,
+  focused,
+  resolve,
+  select,
+}: Pick<Props, "workspaceId" | "documents"> & {
+  focused: boolean;
+  resolve: (id: string) => Action | undefined;
+  select: (id: string) => void;
+}) {
+  const { mode, setOpen } = useCommandPalette();
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [commands] = useState(() =>
+    SHORTCUTS.filter(({ id }) => id !== "palette" && resolve(id)),
+  );
+  const search = query.trim().toLowerCase();
+  const code = mode === "all" && search.startsWith(":");
+  const { matches, loading, failed } = useWorkspaceSearch(
+    workspaceId,
+    code ? "" : query,
+  );
+  const options = code
+    ? []
+    : mode === "all" && !search
+      ? mergeDocumentMatches(documents.slice(0, 3), [])
+      : mergeDocumentMatches(documents, matches);
 
   return (
     <>
@@ -131,7 +381,7 @@ function PaletteContents({
               <CommandItem
                 key={doc.excerpt ? `${doc.id}:${query}` : doc.id}
                 value={`${doc.title} ${index}`}
-                keywords={doc.excerpt ? [query] : undefined}
+                keywords={doc.excerpt ? ["document", query] : undefined}
                 onSelect={() => {
                   setOpen(false);
                   router.push(`/app/doc/${doc.id}`);
@@ -151,129 +401,58 @@ function PaletteContents({
           </CommandGroup>
         ) : null}
 
-        {mode === "all" ? (
-          <>
-            {options.length > 0 ? <CommandSeparator /> : null}
-
-            {writable ? (
-              <>
-                <CommandGroup heading="Create">
-                  <CommandItem onSelect={() => void handleNewDocument(null)}>
-                    <PlusIcon />
-                    New document
-                    <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                      {formatShortcut("newDocument")}
-                    </span>
-                  </CommandItem>
-                  <CommandItem
-                    onSelect={() => {
-                      window.dispatchEvent(
-                        new CustomEvent("editora:new-collection"),
-                      );
-                      setOpen(false);
-                    }}
-                  >
-                    <FolderPlusIcon />
-                    New collection
-                    <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                      {formatShortcut("newCollection")}
-                    </span>
-                  </CommandItem>
-                </CommandGroup>
-
-                <CommandSeparator />
-              </>
-            ) : null}
-            <CommandGroup heading="Workspace">
-              {onInvite ? (
-                <CommandItem
-                  onSelect={() => {
-                    setOpen(false);
-                    onInvite();
-                  }}
-                >
-                  <UserPlusIcon />
-                  Invite collaborator
-                </CommandItem>
-              ) : null}
-              <CommandItem
-                onSelect={() => {
-                  setOpen(false);
-                  onHome();
-                }}
-              >
-                <HomeIcon />
-                Workspace home
-              </CommandItem>
-            </CommandGroup>
-
-            <CommandSeparator />
-
-            <CommandGroup heading="View">
-              <CommandItem
-                onSelect={() => {
-                  toggleFocusMode();
-                  setOpen(false);
-                }}
-              >
-                <MoonStarIcon />
-                {focused ? "Exit focus mode" : "Enter focus mode"}
-                <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                  {formatShortcut("focusMode")}
-                </span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  toggleSidebar();
-                  setOpen(false);
-                }}
-              >
-                <PanelLeftIcon />
-                Toggle sidebar
-                <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                  {formatShortcut("toggleSidebar")}
-                </span>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  setTheme("dark");
-                  setOpen(false);
-                }}
-              >
-                Dark theme
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  setTheme("light");
-                  setOpen(false);
-                }}
-              >
-                Light theme
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  setTheme("system");
-                  setOpen(false);
-                }}
-              >
-                System theme
-              </CommandItem>
-            </CommandGroup>
-
-            <CommandSeparator />
-
-            <CommandGroup heading="Account">
-              <CommandItem onSelect={handleSignOut}>
-                <LogOutIcon />
-                Sign out
-                <span className="text-xs tracking-widest text-muted-foreground ml-auto">
-                  {formatShortcut("signOut")}
-                </span>
-              </CommandItem>
-            </CommandGroup>
-          </>
-        ) : null}
+        {mode === "all" &&
+          Object.entries(icons).map(([group, GroupIcon]) => {
+            const items = commands.filter((item) => item.group === group);
+            if (!items.length) return null;
+            return (
+              <CommandGroup key={group} heading={group}>
+                {items.map(({ id, label, keys }) => {
+                  const Icon = actionIcons[id] ?? GroupIcon;
+                  const title =
+                    id === "focusMode"
+                      ? focused
+                        ? "Exit focus mode"
+                        : "Enter focus mode"
+                      : label;
+                  return (
+                    <CommandItem
+                      key={id}
+                      value={title}
+                      keywords={[
+                        "action",
+                        id,
+                        keys.key,
+                        ...(aliases[id] ?? []),
+                      ]}
+                      onSelect={() => select(id)}
+                    >
+                      <Icon />
+                      <span>{title}</span>
+                      <CommandShortcut className="whitespace-nowrap tracking-normal">
+                        {formatShortcut(id)}
+                      </CommandShortcut>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            );
+          })}
       </CommandList>
+      {mode === "all" && (
+        <div className="flex justify-between border-t px-3 py-2 text-xs text-muted-foreground">
+          <span>
+            Type a name or a code like <kbd>:wh</kbd>
+          </span>
+          <button
+            type="button"
+            onClick={() => select("shortcutsHelp")}
+            className="hover:text-foreground"
+          >
+            Shortcuts {formatShortcut("shortcutsHelp")}
+          </button>
+        </div>
+      )}
     </>
   );
 }

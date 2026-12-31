@@ -558,13 +558,14 @@ function ReadyEditor({
             <Button
               variant="outline"
               size="xs"
+              data-command="reviewTitle"
               onClick={() => scrollRef.current?.scrollTo({ top: 0 })}
             >
               Review title
             </Button>
           ) : null}
           {apiStatus === "error" && canEdit ? (
-            <Button variant="outline" size="xs" onClick={() => void flushSave()}>Retry save</Button>
+            <Button data-command="retrySave" variant="outline" size="xs" onClick={() => void flushSave()}>Retry save</Button>
           ) : null}
           {collab.enabled ? (
             <PresenceStack peers={collab.peers} status={collab.status} retry={collab.retry} />

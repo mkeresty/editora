@@ -208,3 +208,15 @@ Supersedes the screenshot preview. Shares the production Tiptap extensions, tool
 ### TALK · Comments panel refinement
 
 Quoted passages use the document serif and quotation marks without a rule or tinted block. Thread filters, scope and compose actions have distinct treatments. Empty submissions stay disabled without a native validation popup. Verified the production build locally with seven Chromium journeys including the narrow light and dark panel check, threaded replies, mentions, resolution and paragraph navigation.
+
+## Workspace navigation and keyboard access · 2026-12-31
+
+| Ticket | Dependencies | Acceptance and verification |
+| --- | --- | --- |
+| GH-UI | GH-D1, workspace membership | GitHub files and GitHub only use the selected workspace shell, center in its available width and stack on phones. Owners can open the repository, folder and file on GitHub. Links encode the selected ref and path. Linked document metadata stays owner-only. |
+| KEY-1 | GH-UI, editor and tree controls | One registry drives the quick menu, key bindings and shortcut help. Only applicable actions appear. Shortcut codes bypass workspace search. Selection formatting, title focus, comment opening, GitHub navigation and delete confirmation passed in Chromium. |
+| AUTH-2 · open | AUTH-1, Neon provider behavior | Exercise password-first and Google-first with a controlled live inbox. Verify who can still sign in after linking and reset. A local two-ID simulation showed that a verified same-email identity shares the existing profile while its original unverified ID retains access. A new unverified ID is denied. Check provider behavior before changing account access. |
+
+Use Cmd or Ctrl with K to search commands and documents, P to search documents only, and / to browse shortcuts. Cmd or Ctrl with Alt and G opens GitHub files. For a code, open the quick menu, type the colon and both letters, then press Enter. Examples include `:go` for GitHub only, `:gf` for a linked note’s source, `:mi` for mentions and `:vh` for version history. Some commands focus a review or consent control. Approval, destructive confirmations and form completion remain explicit.
+
+Local verification includes the production build, lint, 685 unit and PostgreSQL checks, responsive screenshots and GitHub fixture journeys. The GitHub fixture covers manual publishing, folder sync, conflicts and direct edits without writing to a live repository.

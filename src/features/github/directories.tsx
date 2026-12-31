@@ -200,7 +200,7 @@ export function GithubDirectories({
                   automatic sync or select individual files.
                 </FieldDescription>
               </Field>
-              <Button type="submit" disabled={pending}>
+              <Button data-command="githubConnectFolder" type="submit" disabled={pending}>
                 Connect and browse
               </Button>
             </FieldGroup>
@@ -212,6 +212,7 @@ export function GithubDirectories({
                 Connected folder
               </FieldLabel>
               <select
+                data-command="githubSelectFolder"
                 id="connected-folder"
                 className="h-9 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
                 value={current.id}
@@ -494,7 +495,7 @@ function DirectoryFiles({
               Everyone in the workspace can read imported notes. Changes don’t
               sync automatically.
             </FieldDescription>
-            <Button type="submit" disabled={pending || !selected.length}>
+            <Button data-command="githubAdd" type="submit" disabled={pending || !selected.length}>
               Add selected notes
             </Button>
           </FieldSet>

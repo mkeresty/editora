@@ -500,6 +500,7 @@ function MarkdownEditor({
             <input
               type="checkbox"
               className="size-4"
+              data-command="githubAutosave"
               checked={autosave}
               disabled={conflict}
               onChange={(event) => setAutosave(event.currentTarget.checked)}
@@ -548,7 +549,7 @@ function MarkdownEditor({
           <AlertDialog open={confirm} onOpenChange={setConfirm}>
             <AlertDialogTrigger
               disabled={!!busy}
-              render={<Button variant="ghost" />}
+              render={<Button data-command="githubDiscard" variant="ghost" />}
             >
               Discard draft
             </AlertDialogTrigger>

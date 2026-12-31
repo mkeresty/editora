@@ -39,7 +39,7 @@ export const getWorkspaceContext = cache(async () => {
   };
 });
 
-export async function getWorkspaceShell(documentId?: string) {
+export async function getWorkspaceShell(documentId?: string, requestedWorkspaceId?: string) {
   const { user, userId, workspaces } = await getWorkspaceContext();
   const preferred = (await cookies()).get(WORKSPACE_COOKIE)?.value;
   const documentWorkspaceId =
@@ -51,7 +51,7 @@ export async function getWorkspaceShell(documentId?: string) {
   const activeWorkspace = selectWorkspace(
     workspaces,
     preferred,
-    documentWorkspaceId,
+    documentWorkspaceId ?? requestedWorkspaceId,
   );
   if (!activeWorkspace) notFound();
   const tree = await listWorkspaceTree(userId, activeWorkspace.id);

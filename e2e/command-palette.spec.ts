@@ -34,27 +34,28 @@ async function signUp(page: Page, name: string): Promise<void> {
 }
 
 test.describe("command palette", () => {
-  pageErrorTest("⌘K opens the palette and runs without page errors", async ({
-    page,
-  }) => {
-    await signUp(page, "palette");
+  pageErrorTest(
+    "⌘K opens the palette and runs without page errors",
+    async ({ page }) => {
+      await signUp(page, "palette");
 
-    const dialog = page.getByRole("dialog");
-    await pressUntil(page, "ControlOrMeta+k", () =>
-      expect(dialog).toBeVisible(),
-    );
-    await expect(
-      dialog.getByPlaceholder("Type a command or search…"),
-    ).toBeVisible();
+      const dialog = page.getByRole("dialog");
+      await pressUntil(page, "ControlOrMeta+k", () =>
+        expect(dialog).toBeVisible(),
+      );
+      await expect(
+        dialog.getByPlaceholder("Type a command or search…"),
+      ).toBeVisible();
 
-    // Filtering works.
-    await dialog.getByPlaceholder("Type a command or search…").fill("focus");
-    await expect(
-      dialog.getByRole("option", { name: /focus mode/i }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-  });
+      // Filtering works.
+      await dialog.getByPlaceholder("Type a command or search…").fill("focus");
+      await expect(
+        dialog.getByRole("option", { name: /focus mode/i }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    },
+  );
 
   pageErrorTest("⌘P quick-open lists documents", async ({ page }) => {
     await signUp(page, "quickopen");
@@ -86,3 +87,78 @@ test.describe("command palette", () => {
     ).toBeVisible();
   });
 });
+
+pageErrorTest(
+  "quick menu preserves selections and opens document actions",
+  async ({ page }) => {
+    await signUp(page, "keyboard");
+    await page.getByRole("button", { name: "New document" }).first().click();
+    const editor = page.locator(".tiptap-prose");
+    await editor.fill("Selected words");
+    await page.keyboard.press("ControlOrMeta+a");
+    async function run(query: string, name: RegExp) {
+      await page.keyboard.press("ControlOrMeta+k");
+      const box = page.getByPlaceholder("Type a command or search…");
+      await box.pressSequentially(query);
+      await expect(page.getByRole("option", { name })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await page.keyboard.press("Enter");
+      await expect(box).toBeHidden();
+    }
+    await run("Bold", /^Bold/);
+    await expect(editor.locator("strong")).toHaveText("Selected words");
+    await run(":hl", /Heading level/);
+    await expect(
+      page.getByRole("menuitemradio", { name: "Heading 1" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+Alt+k");
+    await expect(page.getByLabel("Link URL")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByLabel("Link URL")).toBeHidden();
+    await run(":rn", /Rename document/);
+    await expect(page.getByLabel("Document title")).toBeFocused();
+    await run(":dd", /Delete document/);
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("alertdialog")).toBeHidden();
+    await run("Comment on", /Comment on/);
+    await expect(page.getByRole("dialog", { name: "Comments" })).toBeVisible();
+  },
+);
+
+pageErrorTest(
+  "GitHub has workspace navigation, responsive layout and keyboard commands",
+  async ({ page }) => {
+    test.skip(
+      process.env.E2E_EXTERNAL_SERVER === "1" ||
+        process.env.E2E_HOSTED_AUTH === "1",
+      "Local GitHub fixture",
+    );
+    await signUp(page, "navigation");
+    await expect(
+      page.getByRole("link", { name: "GitHub files" }),
+    ).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Alt+g");
+    const heading = page.getByRole("heading", { name: "GitHub files" });
+    await expect(heading).toBeVisible();
+    const inset = await page.getByRole("main").boundingBox();
+    const title = await heading.locator("..").boundingBox();
+    expect(
+      Math.abs(title!.x + title!.width / 2 - inset!.x - inset!.width / 2),
+    ).toBeLessThan(2);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByPlaceholder("Type a command or search…").fill(":go");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "GitHub only" }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(375);
+  },
+);

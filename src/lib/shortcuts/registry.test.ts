@@ -32,8 +32,8 @@ describe("SHORTCUTS registry integrity", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("never assigns the same combo to two active shortcuts", () => {
-    const combos = SHORTCUTS.filter((s) => !s.displayOnly).map(
+  it("never assigns the same combo to two shortcuts", () => {
+    const combos = SHORTCUTS.map(
       (s) =>
         `${s.keys.mod ? "M" : ""}${s.keys.shift ? "S" : ""}${
           s.keys.alt ? "A" : ""
@@ -109,4 +109,20 @@ describe("formatShortcut", () => {
   it("uppercases single-letter keys", () => {
     expect(formatShortcut("editorBold", true)).toBe("⌘B");
   });
+});
+
+
+it("handles macOS Option symbols and shifted digits without overriding other layouts", () => {
+  const option = keyEvent({ metaKey: true, altKey: true, key: "©" });
+  expect(matchesShortcut({ ...option, code: "KeyG" }, getShortcut("github"), true)).toBe(true);
+  expect(matchesShortcut({ ...option, key: "b", code: "KeyG" }, getShortcut("github"), true)).toBe(false);
+  expect(matchesShortcut({ ...keyEvent({ctrlKey:true,shiftKey:true,key:"*"}), code:"Digit8" }, getShortcut("editorBulletList"), false)).toBe(true);
+});
+
+it("keeps menu sequences distinct from direct keyboard events", () => {
+  for (const entry of SHORTCUTS.filter(s => s.keys.key.startsWith(":"))) {
+    expect(entry.keys.key).toMatch(/^:[a-z]{2}$/);
+    expect(formatShortcut(entry.id, false)).toBe("Ctrl+K " + entry.keys.key + " ↵");
+    expect(matchesShortcut(keyEvent({key:entry.keys.key}), entry, false)).toBe(false);
+  }
 });

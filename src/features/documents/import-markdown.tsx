@@ -9,13 +9,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { importMarkdownAction } from "./import-action";
 import { markdownFileError } from "./markdown-file";
 
-export function ImportMarkdown({
-  workspaceId,
-  trigger = "menu",
-}: {
-  workspaceId: string;
-  trigger?: "menu" | "button";
-}) {
+export function useImportMarkdown(workspaceId: string) {
   const router = useRouter();
 
   async function upload(file: File) {
@@ -58,6 +52,17 @@ export function ImportMarkdown({
     input.click();
   }
 
+  return chooseFile;
+}
+
+export function ImportMarkdown({
+  workspaceId,
+  trigger = "menu",
+}: {
+  workspaceId: string;
+  trigger?: "menu" | "button";
+}) {
+  const chooseFile = useImportMarkdown(workspaceId);
   if (trigger === "button") {
     return (
       <Button variant="outline" onClick={chooseFile}>

@@ -156,6 +156,7 @@ export function MentionsInbox({ workspaceId }: { workspaceId: string }) {
       <DialogTrigger
         render={
           <SidebarMenuButton
+            data-command="mentions"
             aria-label={label}
             title={label}
             className="relative size-9 shrink-0 justify-center p-0 md:size-8"

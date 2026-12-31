@@ -99,7 +99,7 @@ export function SyncStatus({
         <form
           action={stopGithubSyncAction.bind(null, workspaceId, state.folderId)}
         >
-          <Button variant="outline" type="submit" size="sm">
+          <Button data-command="githubStop" variant="outline" type="submit" size="sm">
             Stop sync
           </Button>
         </form>

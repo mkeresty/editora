@@ -13,7 +13,7 @@ export function useIsMac(): boolean {
   return useMemo(() => isMacPlatform(), []);
 }
 
-type Handlers = Partial<Record<ShortcutId, (event: KeyboardEvent) => void>>;
+type Handlers = Partial<Record<ShortcutId, (event: KeyboardEvent) => unknown>>;
 
 /**
  * Registers one global keydown listener that dispatches to the handlers for
@@ -24,12 +24,24 @@ export function useGlobalShortcuts(handlers: Handlers) {
   useEffect(() => {
     const entries = Object.entries(handlers) as [
       ShortcutId,
-      (event: KeyboardEvent) => void,
+      (event: KeyboardEvent) => unknown,
     ][];
     if (entries.length === 0) return;
 
     function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.getModifierState("AltGraph")
+      )
+        return;
       const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')
+      )
+        return;
       const editable =
         target instanceof HTMLElement &&
         (target.isContentEditable ||
@@ -40,8 +52,7 @@ export function useGlobalShortcuts(handlers: Handlers) {
         if (!def || def.displayOnly) continue;
         if (editable && !def.allowInInput) continue;
         if (!matchesShortcut(event, def)) continue;
-        event.preventDefault();
-        handler(event);
+        if (handler(event) !== false) event.preventDefault();
         return;
       }
     }

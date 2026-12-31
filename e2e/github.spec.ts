@@ -356,7 +356,7 @@ test("publish a saved note in a new folder and compare the resulting link", asyn
   await page.getByRole("button", { name: "Import or compare" }).click();
   await expect(page.getByText("The saved draft matches GitHub.")).toBeVisible();
   await expect(
-    page.locator('a[href="' + new URL(doc).pathname + '"]'),
+    page.getByRole("main").locator('a[href="' + new URL(doc).pathname + '"]'),
   ).toHaveCount(1);
 });
 

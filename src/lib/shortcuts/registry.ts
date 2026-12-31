@@ -6,7 +6,8 @@
  * so bindings can never drift apart.
  */
 
-export type ShortcutGroup = "General" | "Documents" | "Editor" | "View";
+export type ShortcutGroup =
+  "General" | "Documents" | "Editor" | "View" | "GitHub" | "Workspace";
 
 export type ShortcutDef = {
   id: string;
@@ -28,7 +29,24 @@ export type ShortcutDef = {
   displayOnly?: boolean;
 };
 
-export const SHORTCUTS = [
+// Less frequent actions use a mnemonic in the quick menu. This avoids
+// reserving dozens of browser and operating-system key combinations.
+function command(
+  group: ShortcutGroup,
+  id: string,
+  label: string,
+  key: string,
+): ShortcutDef {
+  return {
+    group,
+    id,
+    label,
+    keys: key.startsWith(":") ? { key } : { mod: true, alt: true, key },
+    allowInInput: true,
+  };
+}
+
+export const SHORTCUTS: readonly ShortcutDef[] = [
   {
     id: "palette",
     label: "Open command palette",
@@ -130,8 +148,8 @@ export const SHORTCUTS = [
     id: "editorLink",
     label: "Insert link",
     group: "Editor",
-    keys: { mod: true, key: "l" },
-    displayOnly: true,
+    keys: { mod: true, alt: true, key: "k" },
+    allowInInput: true,
   },
   {
     id: "editorBulletList",
@@ -161,7 +179,103 @@ export const SHORTCUTS = [
     keys: { mod: true, shift: true, key: "z" },
     displayOnly: true,
   },
-] satisfies readonly ShortcutDef[];
+  command("Workspace", "home", "Workspace home", ":wh"),
+  command("Workspace", "switchWorkspace", "Switch workspace", ":ws"),
+  command(
+    "Workspace",
+    "invite",
+    "Invite collaborator and manage members",
+    ":wi",
+  ),
+  command("Workspace", "mentions", "Mentions inbox", ":mi"),
+  command("Workspace", "account", "Account menu", ":ac"),
+  command("Documents", "importMarkdown", "Import Markdown", ":im"),
+  command("Documents", "exportMarkdown", "Export Markdown", ":ex"),
+  command("Documents", "share", "Share document", "s"),
+  command("Documents", "history", "Version history", ":vh"),
+  command("Documents", "renameDocument", "Rename document", ":rn"),
+  command("Documents", "duplicateDocument", "Duplicate document", ":du"),
+  command("Documents", "moveDocument", "Move document to collection", ":mv"),
+  command("Documents", "deleteDocument", "Delete document", ":dd"),
+  command("Documents", "renameCollection", "Rename collection", ":rc"),
+  command("Documents", "deleteCollection", "Delete collection", ":dc"),
+  command("Documents", "recoverDraft", "Recover draft", ":rd"),
+  command("Documents", "retryConnection", "Retry connection", ":rt"),
+  command("View", "themeLight", "Light theme", ":tl"),
+  command("View", "themeDark", "Dark theme", ":td"),
+  command("View", "themeSystem", "System theme", ":ts"),
+  command("View", "readMode", "Read mode", ":vr"),
+  command("View", "writeMode", "Write mode", ":vw"),
+  command("Editor", "editorSource", "Toggle Markdown source", "x"),
+  command("Editor", "editorLineNumbers", "Toggle line numbers", ":ln"),
+  command("Editor", "editorCopy", "Copy Markdown", ":cp"),
+  command("Editor", "editorCodeBlock", "Code block", ":cb"),
+  command("Editor", "editorHeading", "Heading level", ":hl"),
+  command("Editor", "editorParagraph", "Paragraph", "0"),
+  command("Editor", "editorHeading1", "Heading 1", "1"),
+  command("Editor", "editorHeading2", "Heading 2", "2"),
+  command("Editor", "editorHeading3", "Heading 3", "3"),
+  command("Editor", "editorHeading4", "Heading 4", "4"),
+  command("Editor", "editorTaskList", "Task list", ":tk"),
+  command("Editor", "editorQuote", "Blockquote", ":bq"),
+  command("Editor", "editorDivider", "Horizontal divider", ":hr"),
+  command("Documents", "retrySave", "Retry save", ":rs"),
+  command("Documents", "reviewTitle", "Review title conflict", ":tc"),
+  command("GitHub", "githubStop", "Go to Stop sync", ":ss"),
+  command("GitHub", "githubEnd", "Go to End GitHub session", ":ge"),
+  command("GitHub", "githubReview", "Review GitHub commit approval", ":ga"),
+  command("GitHub", "githubAutosave", "Review GitHub autosave", ":as"),
+  command("GitHub", "githubDiscard", "Discard GitHub draft", ":dg"),
+  command("GitHub", "githubCompare", "Import or compare file", ":ic"),
+  command("GitHub", "githubPreview", "Preview new file on GitHub", ":pv"),
+  command("GitHub", "githubAdd", "Review adding selected notes", ":an"),
+  command("GitHub", "githubSelectFolder", "Switch connected folder", ":sf"),
+  command("GitHub", "githubCommit", "Open commit on GitHub", ":cm"),
+  command("GitHub", "githubConnectFolder", "Review folder connection", ":fc"),
+  command(
+    "GitHub",
+    "browseCollection",
+    "Browse collection on GitHub files",
+    ":bc",
+  ),
+  command(
+    "Documents",
+    "newInCollection",
+    "New document in current collection",
+    ":nc",
+  ),
+  command("GitHub", "github", "GitHub files", "g"),
+  command("GitHub", "githubDirect", "GitHub only", ":go"),
+  command("GitHub", "openGithubFile", "Open file on GitHub", ":gf"),
+  command("GitHub", "githubOpen", "Open on GitHub", ":gh"),
+  command("GitHub", "githubSetup", "GitHub files and setup", ":gs"),
+  command("GitHub", "githubReader", "Install GitHub reader", ":gr"),
+  command("GitHub", "githubPublisher", "Install GitHub publisher", ":gp"),
+  command(
+    "GitHub",
+    "githubInstallations",
+    "Manage GitHub installations",
+    ":gi",
+  ),
+  command("GitHub", "githubConnect", "Connect GitHub", ":gc"),
+  command(
+    "GitHub",
+    "githubConnectPublisher",
+    "Connect GitHub publisher",
+    ":gw",
+  ),
+  command("GitHub", "githubBrowse", "Browse GitHub files", ":gb"),
+  command("GitHub", "githubPublish", "Publish to GitHub", ":pu"),
+  command("GitHub", "githubImport", "Import from GitHub", ":ig"),
+  command("GitHub", "githubFolder", "Connect GitHub folder", ":cf"),
+  command("GitHub", "githubPublishFolder", "Publish folder", ":pf"),
+  command("GitHub", "githubSync", "Review two-way sync consent", ":sy"),
+  command("GitHub", "githubSave", "Save changes to GitHub", ":sv"),
+  command("GitHub", "githubRefresh", "Refresh from GitHub", ":rf"),
+  command("GitHub", "githubDownload", "Download Markdown", ":dl"),
+  command("GitHub", "githubDisconnect", "Disconnect GitHub", ":gd"),
+  command("GitHub", "githubBack", "Back to GitHub file list", ":bl"),
+];
 
 export type ShortcutId = Extract<(typeof SHORTCUTS)[number]["id"], string>;
 
@@ -179,35 +293,20 @@ export function isMacPlatform(): boolean {
 /** Human-readable combo, e.g. "⌘K" (macOS) or "Ctrl+K" elsewhere. */
 export function formatShortcut(id: ShortcutId, mac = isMacPlatform()): string {
   const { keys } = getShortcut(id);
+  if (keys.key.startsWith(":"))
+    return `${formatShortcut("palette", mac)} ${keys.key} ↵`;
   const parts: string[] = [];
   if (keys.mod) parts.push(mac ? "⌘" : "Ctrl");
   if (keys.shift) parts.push(mac ? "⇧" : "Shift");
   if (keys.alt) parts.push(mac ? "⌥" : "Alt");
-  const keyLabels: Record<string, string> = {
-    "\\": "\\",
-    ".": ".",
-    "/": "/",
-    q: "Q",
-    k: "K",
-    p: "P",
-    s: "S",
-    n: "N",
-    c: "C",
-    b: "B",
-    i: "I",
-    e: "E",
-    l: "L",
-    z: "Z",
-    7: "7",
-    8: "8",
-  };
-  parts.push(keyLabels[keys.key] ?? keys.key.toUpperCase());
+  parts.push(keys.key.toUpperCase());
   return parts.join(mac ? "" : "+");
 }
 
 /** True when a KeyboardEvent matches a registry entry. */
 export function matchesShortcut(
   event: {
+    code?: string;
     metaKey: boolean;
     ctrlKey: boolean;
     shiftKey: boolean;
@@ -223,5 +322,14 @@ export function matchesShortcut(
   if (def.keys.mod && (mac ? event.ctrlKey : event.metaKey)) return false;
   if (!!def.keys.shift !== event.shiftKey) return false;
   if (!!def.keys.alt !== event.altKey) return false;
-  return event.key.toLowerCase() === def.keys.key;
+  if (def.keys.key.startsWith(":")) return false;
+  if (event.key.toLowerCase() === def.keys.key) return true;
+  // Option can produce a symbol or dead key, and Shift changes digit keys.
+  return (
+    !!event.code &&
+    (event.altKey || event.shiftKey) &&
+    !/^[a-z0-9]$/i.test(event.key) &&
+    event.code ===
+      (/^\d$/.test(def.keys.key) ? "Digit" : "Key") + def.keys.key.toUpperCase()
+  );
 }

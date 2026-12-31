@@ -13,7 +13,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-const GROUP_ORDER: ShortcutGroup[] = ["General", "Documents", "Editor", "View"];
+const GROUP_ORDER: ShortcutGroup[] = [
+  "General",
+  "Workspace",
+  "Documents",
+  "Editor",
+  "View",
+  "GitHub",
+];
 
 export function ShortcutsHelpDialog({
   open,
@@ -28,7 +35,8 @@ export function ShortcutsHelpDialog({
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
-            Everything in Editora can be reached without leaving the keyboard.
+            For shortcuts with a colon, open the quick menu, type the code and
+            press Enter. Actions depend on your access and the current page.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-6">

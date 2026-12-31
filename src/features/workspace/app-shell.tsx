@@ -11,7 +11,6 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   useTransition,
@@ -53,6 +52,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import {
   DocumentTree,
+  TreeActions,
   type TreeDocument,
   type TreeFolder,
 } from "@/features/workspace/document-tree";
@@ -65,10 +65,8 @@ import { MentionsInbox } from "@/features/notifications/mentions-inbox";
 import { InviteDialog } from "@/features/workspace/invite-dialog";
 import { ShortcutsHelpDialog } from "@/features/command-palette/shortcuts-help-dialog";
 import { FocusModeProvider, useFocusMode } from "@/features/workspace/ui-state";
-import { createDocumentAction } from "@/features/documents/actions";
 import { ImportMarkdown } from "@/features/documents/import-markdown";
 import { formatShortcut } from "@/lib/shortcuts/registry";
-import { useGlobalShortcuts } from "@/lib/shortcuts/use-shortcuts";
 
 type WorkspaceSummary = {
   id: string;
@@ -132,8 +130,12 @@ export function AppShell({
 
   return (
     <>
-      <AppShortcuts
-        onShowHelp={() => setHelpOpen(true)}
+      <TreeActions
+        githubEnabled={githubEnabled}
+        key={activeWorkspace.id}
+        folders={folders}
+        documents={documents}
+        onHome={() => selectWorkspace(activeWorkspace.id)}
         workspaceId={activeWorkspace.id}
         writable={writable}
       />
@@ -163,6 +165,18 @@ export function AppShell({
             whatever vertical space is left over. */}
         <SidebarFooter className="mt-auto gap-0 p-0 pb-5 group-data-[collapsible=icon]:pb-4">
           <div className="px-[22px] pb-2.5 group-data-[collapsible=icon]:px-2">
+            {githubEnabled && (
+              <a
+                href={`/app/github?workspaceId=${activeWorkspace.id}`}
+                aria-label="GitHub files"
+                className="flex h-7 items-center gap-2 rounded-lg px-1 text-xs text-sidebar-foreground/75 hover:bg-sidebar-accent group-data-[collapsible=icon]:justify-center"
+              >
+                <GitBranchIcon className="size-3.5" />
+                <span className="group-data-[collapsible=icon]:hidden">
+                  GitHub
+                </span>
+              </a>
+            )}
             <QuickMenuHint />
           </div>
           <div className="mx-[14px] h-px bg-sidebar-border group-data-[collapsible=icon]:mx-2" />
@@ -176,7 +190,7 @@ export function AppShell({
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
-      <SidebarInset className="bg-workspace">
+      <SidebarInset className="min-w-0 bg-workspace">
         <div className="relative flex h-svh min-h-svh flex-col">
           {/* Lives in the shell rather than the document top bar so every page
               under /app has it. Positioned to land in the 57px top bar's left
@@ -196,6 +210,8 @@ export function AppShell({
         {focused ? <ExitFocusButton /> : null}
       </SidebarInset>
       <CommandPalette
+        githubEnabled={githubEnabled}
+        onShowHelp={() => setHelpOpen(true)}
         documents={documents}
         workspaceId={activeWorkspace.id}
         writable={writable}
@@ -244,72 +260,6 @@ function QuickMenuHint() {
       </kbd>
     </button>
   );
-}
-
-/** Registry-driven global shortcuts (see src/lib/shortcuts/registry.ts). */
-function AppShortcuts({
-  onShowHelp,
-  workspaceId,
-  writable,
-}: {
-  onShowHelp: () => void;
-  workspaceId: string;
-  writable: boolean;
-}) {
-  const { open } = useCommandPalette();
-  const { toggle: toggleFocusMode } = useFocusMode();
-  const { toggleSidebar } = useSidebar();
-  const router = useRouter();
-
-  const handlers = useMemo(
-    () => ({
-      palette: () => open("all"),
-      quickOpen: () => open("documents"),
-      shortcutsHelp: onShowHelp,
-      toggleSidebar,
-      focusMode: toggleFocusMode,
-      ...(writable
-        ? {
-            newDocument: () => {
-              void (async () => {
-                const result = await createDocumentAction(workspaceId);
-                if (!result.ok) {
-                  toast.error(result.error);
-                  return;
-                }
-                router.push(`/app/doc/${result.documentId}`);
-                router.refresh();
-              })();
-            },
-            newCollection: () =>
-              window.dispatchEvent(new CustomEvent("editora:new-collection")),
-          }
-        : {}),
-      signOut: () => {
-        void (async () => {
-          const { error } = await authClient.signOut();
-          if (error) {
-            toast.error("Could not sign out. Please try again.");
-            return;
-          }
-          router.replace("/sign-in");
-          router.refresh();
-        })();
-      },
-    }),
-    [
-      open,
-      onShowHelp,
-      toggleFocusMode,
-      toggleSidebar,
-      router,
-      workspaceId,
-      writable,
-    ],
-  );
-
-  useGlobalShortcuts(handlers);
-  return null;
 }
 
 /** Focus mode keeps the sidebar out of the way until it is toggled again. */
@@ -373,6 +323,7 @@ function WorkspaceSwitcher({
         render={
           <SidebarMenuButton
             size="lg"
+            data-command="switchWorkspace"
             aria-label="Switch workspace"
             disabled={switching}
             className="h-auto gap-2.5 rounded-lg px-[7px] py-[3px] text-[15px] font-bold hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-0!"
@@ -412,7 +363,9 @@ function WorkspaceSwitcher({
             <ImportMarkdown workspaceId={activeWorkspace.id} />
             {githubEnabled ? (
               <DropdownMenuItem
-                render={<a href={`/app/github?workspaceId=${activeWorkspace.id}`} />}
+                render={
+                  <a href={`/app/github?workspaceId=${activeWorkspace.id}`} />
+                }
               >
                 <GitBranchIcon />
                 GitHub
@@ -463,6 +416,7 @@ function UserMenu({ user }: { user: ShellUser }) {
         render={
           <SidebarMenuButton
             size="lg"
+            data-command="account"
             aria-label={`Account: ${user.name}`}
             disabled={isPending}
             className="h-auto min-w-0 gap-2 rounded-lg px-0 py-0 text-xs hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"

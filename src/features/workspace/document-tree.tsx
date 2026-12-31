@@ -167,7 +167,7 @@ export function DocumentTree({
   const router = useRouter();
   const syncing = folders.some((folder) => folder.syncing);
   useEffect(() => {
-    if (!syncing || pathname === "/app/github") return;
+    if (!syncing || pathname.startsWith("/app/github")) return;
     const refresh = () => {
       if (!document.hidden) router.refresh();
     };
@@ -281,12 +281,14 @@ function openCollectionAction(action: CollectionAction["action"], id: string) {
 // Mount outside the sidebar. Mobile sheets and collapsed collections unmount
 // their rows, but the current document's commands must remain available.
 export function TreeActions({
+  githubEnabled,
   workspaceId,
   writable,
   folders,
   documents,
   onHome,
 }: {
+  githubEnabled: boolean;
   workspaceId: string;
   writable: boolean;
   folders: TreeFolder[];
@@ -343,6 +345,17 @@ export function TreeActions({
     <>
       {active && (
         <div hidden>
+          {collection && (
+            <Button data-command="newInCollection" onClick={async () => {
+              const result = await createDocumentAction(workspaceId, collection.id);
+              if (!result.ok) return toast.error(result.error);
+              router.push(`/app/doc/${result.documentId}`);
+              router.refresh();
+            }}>New document in current collection</Button>
+          )}
+          {githubEnabled && collection?.connected && (
+            <a data-command="browseCollection" href={`/app/github?workspaceId=${workspaceId}&folderId=${collection.id}`}>Browse GitHub</a>
+          )}
           <Button
             data-command="duplicateDocument"
             onClick={() =>
