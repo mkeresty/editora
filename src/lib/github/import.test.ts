@@ -1,6 +1,17 @@
+import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
-import { GitHubImportError, readGithubMarkdown } from "./import";
+import {
+  GitHubImportError,
+  inspectNewGithubPath,
+  readGithubMarkdown,
+} from "./import";
+import {
+  checkBranch,
+  commitReviewedDraft,
+  createReview,
+  openReview,
+} from "./publish";
 
 const token = "github-test-token";
 const input = { repository: "team/handbook", path: "docs/Plan.Markdown" };
@@ -276,5 +287,173 @@ describe("GitHub App Markdown import", () => {
       expect(error.message).not.toMatch(/private draft|github-test-token/);
     }
     expect(request).toHaveBeenCalledTimes(8);
+  });
+});
+
+describe("new GitHub Markdown destinations", () => {
+  const empty = { sha: nested, truncated: false, tree: [] };
+  const target = {
+    repository: repository.full_name,
+    repositoryId: String(repository.id),
+    branch: tip.name,
+    path: input.path,
+    commitSha,
+    blobSha: null,
+  };
+
+  it.each(["docs/Plan.Markdown", "docs/new/deep/Plan.Markdown"])(
+    "checks each existing directory for %s and never requests a missing blob",
+    async (path) => {
+      reply(installs, repositories, tip, first, empty);
+      await expect(
+        inspectNewGithubPath(token, { ...input, path }),
+      ).resolves.toEqual({ ...target, path });
+      expect(request).toHaveBeenCalledTimes(5);
+      expect(request.mock.calls[4][0]).toMatch(
+        new RegExp("/git/trees/" + nested + "$"),
+      );
+    },
+  );
+
+  it("accepts a new root file on a non-default branch", async () => {
+    const branch = "notes/december";
+    const path = "meeting notes.md";
+    reply(installs, repositories, { ...tip, name: branch }, first);
+    await expect(
+      inspectNewGithubPath(token, { ...input, path, branch }),
+    ).resolves.toEqual({ ...target, path, branch });
+    expect(request.mock.calls[2][0]).toMatch(/branches\/notes%2Fdecember$/);
+  });
+
+  it.each([
+    ".git/notes.md",
+    "docs/.GIT/notes.md",
+    "git~1/notes.md",
+    "a/../n.md",
+    "docs/%2e%2e/Plan.md",
+    "a.txt",
+  ])("rejects invalid destination %s before network access", async (path) => {
+    await expect(
+      inspectNewGithubPath(token, { ...input, path }),
+    ).rejects.toThrow(GitHubImportError);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { truncated: true },
+    { tree: [{}] },
+    { tree: [{ ...directory, mode: "120000", type: "blob" }] },
+    { tree: [{ ...directory, mode: "160000", type: "commit" }] },
+    { tree: [{ ...directory, mode: "100644", type: "blob" }] },
+  ])("fails closed when the parent tree is unsafe %j", async (change) => {
+    reply(installs, repositories, tip, { ...first, ...change });
+    await expect(inspectNewGithubPath(token, input)).rejects.toThrow(
+      GitHubImportError,
+    );
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("never interprets a 404 from GitHub as proof that a path is free", async () => {
+    reply(
+      installs,
+      repositories,
+      tip,
+      first,
+      new Response(null, { status: 404 }),
+    );
+    await expect(inspectNewGithubPath(token, input)).rejects.toThrow(
+      GitHubImportError,
+    );
+  });
+
+  it("refuses to review an existing path even if the file is empty", async () => {
+    reply(installs, repositories, tip, first, file(Buffer.alloc(0)).second);
+    await expect(inspectNewGithubPath(token, input)).rejects.toThrow(
+      /already exists/,
+    );
+    expect(request).toHaveBeenCalledTimes(5);
+  });
+
+  describe("publisher recheck", () => {
+    const writer = "publisher-token";
+    const local = "# Notes\n";
+    beforeEach(() => {
+      vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+    });
+    afterEach(() => vi.unstubAllEnvs());
+    function review() {
+      const { receipt } = createReview(
+        "owner",
+        "workspace",
+        "note",
+        writer,
+        target,
+        local,
+      );
+      return openReview("owner", "workspace", writer, receipt);
+    }
+    it("refuses to overwrite a file added after preview or trust a moved branch", async () => {
+      reply(installs, repositories, tip, first, file().second);
+      await expect(checkBranch(writer, review())).rejects.toThrow(
+        /already exists/,
+      );
+      reply(
+        installs,
+        repositories,
+        { ...tip, commit: { ...tip.commit, sha: "f".repeat(40) } },
+        first,
+        empty,
+      );
+      await expect(checkBranch(writer, review())).rejects.toThrow(
+        /branch or access/,
+      );
+      expect(request.mock.calls.every(([, init]) => !init?.method)).toBe(true);
+    });
+    it("binds creation to the verified ref and original head and returns real commit and blob IDs", async () => {
+      const verified = review();
+      expect(verified.blobSha).toBeNull();
+      const newHead = "e".repeat(40);
+      reply(
+        installs,
+        repositories,
+        tip,
+        first,
+        empty,
+        {
+          data: {
+            repository: {
+              databaseId: repository.id,
+              ref: { id: "ref-id", target: { oid: commitSha } },
+            },
+          },
+        },
+        {
+          data: {
+            createCommitOnBranch: {
+              commit: { oid: newHead, file: { oid: blobSha } },
+            },
+          },
+        },
+      );
+      const ref = await checkBranch(writer, verified);
+      await expect(
+        commitReviewedDraft(writer, verified, ref, local),
+      ).resolves.toEqual({ commitSha: newHead, blobSha });
+      expect(request).toHaveBeenCalledTimes(7);
+      expect(
+        JSON.parse(String(request.mock.calls[6][1]?.body)).variables.input,
+      ).toMatchObject({
+        branch: { id: "ref-id" },
+        expectedHeadOid: commitSha,
+        fileChanges: {
+          additions: [
+            {
+              path: input.path,
+              contents: Buffer.from(local).toString("base64"),
+            },
+          ],
+        },
+      });
+    });
   });
 });
