@@ -19,7 +19,7 @@ test("a mentioned viewer opens the right thread and read state survives reload",
     const invite = page.getByRole("dialog");
     await invite.getByText("Can view", { exact: true }).click();
     const link = invite.getByLabel("Invite link");
-    await expect(link).toHaveValue(/\/app\/join\//);
+    await expect(link).toHaveValue(/\/join#[\w-]{22}$/);
     await signUp(viewer, "Rowan Reviewer");
     await viewer.goto(await link.inputValue());
     await page.keyboard.press("Escape");

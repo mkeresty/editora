@@ -17,7 +17,7 @@ test("owners can downgrade, restore and remove access from the invite dialog", a
 
   await manage();
   const link = page.getByRole("textbox", { name: "Invite link" });
-  await expect(link).toHaveValue(/\/app\/join\//);
+  await expect(link).toHaveValue(/\/join#[\w-]{22}$/);
   const invite = await link.inputValue();
   await page.keyboard.press("Escape");
 

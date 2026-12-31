@@ -18,7 +18,7 @@ async function invite(page: Page, viewer = false) {
   ).toBeVisible();
   if (viewer) await dialog.getByText("Can view", { exact: true }).click();
   const input = dialog.getByLabel("Invite link");
-  await expect(input).toHaveValue(/\/app\/join\//);
+  await expect(input).toHaveValue(/\/join#[\w-]{22}$/);
   const link = await input.inputValue();
   await page.keyboard.press("Escape");
   return link;

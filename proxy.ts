@@ -11,6 +11,12 @@ const OAUTH_SESSION_VERIFIER_PARAM = "neon_auth_session_verifier";
  * new visitor can create an account with our custom UI.
  */
 export async function proxy(request: NextRequest) {
+  // A legacy credential must not be copied into a sign-in callback URL.
+  // This GET only replaces the URL with a pending cookie. /app/join requires
+  // authentication and a separate explicit confirmation.
+  if (request.method === "GET" && /^\/app\/join\/[^/]+$/.test(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
   // Neon Auth's middleware can interfere with Server Action POSTs (a known
   // rough edge). Actions enforce their own session checks via requireUserId,
   // so pass them straight through.

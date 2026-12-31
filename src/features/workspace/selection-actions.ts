@@ -1,11 +1,17 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
   getWorkspaceContext,
   rememberWorkspace,
 } from "@/lib/workspaces/context";
+import {
+  INVITE_COOKIE,
+  pendingInviteCookie,
+  readPendingInvite,
+} from "@/lib/workspaces/pending-invite";
 import { redeemWorkspaceInvite } from "@/lib/workspaces/server";
 
 export async function switchWorkspaceAction(workspaceId: string) {
@@ -17,11 +23,23 @@ export async function switchWorkspaceAction(workspaceId: string) {
   redirect("/app");
 }
 
-export async function joinWorkspaceAction(token: string) {
+export async function joinWorkspaceAction(id: string) {
   const { userId } = await getWorkspaceContext();
-  const result = await redeemWorkspaceInvite(userId, token);
-  // A link may have been rotated after the preview was displayed.
-  if (!result.ok) redirect("/app/join/invalid");
+  const store = await cookies();
+  const pending = readPendingInvite(store.get(INVITE_COOKIE)?.value);
+  // If another tab opened a different invite, require a fresh confirmation.
+  if (!pending || pending.id !== id) redirect("/app/join");
+  const result = await redeemWorkspaceInvite(userId, pending.token);
+  store.set(pendingInviteCookie(null));
+  if (!result.ok) redirect("/app/join");
   await rememberWorkspace(result.workspaceId);
+  redirect("/app");
+}
+
+export async function cancelInviteAction(id: string) {
+  const store = await cookies();
+  if (readPendingInvite(store.get(INVITE_COOKIE)?.value)?.id === id) {
+    store.set(pendingInviteCookie(null));
+  }
   redirect("/app");
 }

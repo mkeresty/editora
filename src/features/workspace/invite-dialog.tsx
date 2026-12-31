@@ -112,7 +112,7 @@ function InviteLink({ workspaceId, role }: { workspaceId: string; role: InviteRo
     };
   }, [workspaceId, role]);
 
-  const link = result?.ok ? `${window.location.origin}/app/join/${result.token}` : "";
+  const link = result?.ok ? `${window.location.origin}/join#${result.token}` : "";
 
   async function copy() {
     try {

@@ -29,7 +29,7 @@ test("membership, workspace switching, deep links and content search stay in sco
     await owner.getByRole("button", { name: "Switch workspace" }).click();
     await owner.getByRole("menuitem", { name: "Invite people" }).click();
     const link = owner.getByLabel("Invite link");
-    await expect(link).toHaveValue(/\/app\/join\//);
+    await expect(link).toHaveValue(/\/join#[\w-]{22}$/);
 
     await signUp(page, "Nova Writer");
     await page.goto(await link.inputValue());

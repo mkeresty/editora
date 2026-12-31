@@ -1,26 +1,32 @@
 import { UsersIcon, XCircleIcon } from "lucide-react";
 import Link from "next/link";
+import { cookies } from "next/headers";
 
 import { Button } from "@/components/ui/button";
-import { joinWorkspaceAction } from "@/features/workspace/selection-actions";
+import {
+  cancelInviteAction,
+  joinWorkspaceAction,
+} from "@/features/workspace/selection-actions";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
+import {
+  INVITE_COOKIE,
+  readPendingInvite,
+} from "@/lib/workspaces/pending-invite";
 import { getInvitePreview } from "@/lib/workspaces/server";
 
-export default async function JoinWorkspacePage({
-  params,
-}: {
-  params: Promise<{ token: string }>;
-}) {
-  const { token } = await params;
+export default async function JoinWorkspacePage() {
   const { workspaces } = await getWorkspaceContext();
-  const invite = await getInvitePreview(token);
+  const pending = readPendingInvite(
+    (await cookies()).get(INVITE_COOKIE)?.value,
+  );
+  const invite = pending && (await getInvitePreview(pending.token));
   const membership = workspaces.find((item) => item.id === invite?.workspaceId);
 
   // Only the form POST can accept an invite. Opening or prefetching a link
   // never joins a workspace or changes the user's selection.
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-      {invite ? (
+      {invite && pending ? (
         <>
           <UsersIcon className="size-8 text-muted-foreground" aria-hidden />
           <div>
@@ -36,10 +42,14 @@ export default async function JoinWorkspacePage({
             </p>
           </div>
           <form
-            action={joinWorkspaceAction.bind(null, token)}
+            action={joinWorkspaceAction.bind(null, pending.id)}
             className="flex gap-2"
           >
-            <Button variant="outline" nativeButton={false} render={<Link href="/app" />}>
+            <Button
+              variant="outline"
+              type="submit"
+              formAction={cancelInviteAction.bind(null, pending.id)}
+            >
               Cancel
             </Button>
             <Button type="submit">
@@ -58,7 +68,9 @@ export default async function JoinWorkspacePage({
               Ask the workspace owner for a fresh link and try again.
             </p>
           </div>
-          <Button nativeButton={false} render={<Link href="/app" />}>Go to your workspace</Button>
+          <Button nativeButton={false} render={<Link href="/app" />}>
+            Go to your workspace
+          </Button>
         </>
       )}
     </main>

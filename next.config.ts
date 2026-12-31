@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       "/app/:path*",
+      "/join/:path*",
       "/api/:path*",
       "/auth/:path*",
       "/sign-in",

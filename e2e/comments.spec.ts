@@ -14,7 +14,7 @@ test("writers discuss a selection, mention a teammate and reopen a resolved thre
   await page.getByRole("button", { name: "Switch workspace" }).click();
   await page.getByRole("menuitem", { name: "Invite people" }).click();
   const input = page.getByLabel("Invite link");
-  await expect(input).toHaveValue(/\/app\/join\//);
+  await expect(input).toHaveValue(/\/join#[\w-]{22}$/);
   const invitation = await input.inputValue();
   await page.keyboard.press("Escape");
   const other = await browser.newPage();
