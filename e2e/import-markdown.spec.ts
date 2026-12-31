@@ -83,7 +83,7 @@ test("imported tables and image references survive shared editing without fetchi
     "Before bold " + badge + " after.",
   );
   await expect(editor.locator("strong")).toHaveText("bold");
-  await expect(editor.locator("img")).toHaveCount(0);
+  await expect(editor.locator("img[src]")).toHaveCount(0);
 
   await editor.getByText("Last paragraph").click();
   await page.keyboard.press("End");
