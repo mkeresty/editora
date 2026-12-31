@@ -1,15 +1,16 @@
 "use client";
 
-import { CheckIcon, CopyIcon, RefreshCwIcon } from "lucide-react";
+import { CopyIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import {
   getInviteTokenAction,
   regenerateInviteTokenAction,
+  type InviteResult,
 } from "@/features/workspace/invite-actions";
+import { isInviteRole, type InviteRole } from "@/lib/workspaces/access";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -17,11 +18,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldError, FieldGroup } from "@/components/ui/field";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-/**
- * The workspace's join link. Anyone with the URL can join as a member, so
- * regenerating is the revoke path — the old link stops working immediately.
- */
 export function InviteDialog({
   workspaceId,
   workspaceName,
@@ -33,92 +38,132 @@ export function InviteDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [regenerating, setRegenerating] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    void (async () => {
-      const result = await getInviteTokenAction(workspaceId);
-      if (cancelled) return;
-      if (result.ok) setToken(result.token);
-      else toast.error(result.error);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, workspaceId]);
-
-  const link = token ? `${window.location.origin}/app/join/${token}` : "";
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("Could not copy the link. Select it and copy manually.");
-    }
-  }
-
-  async function regenerate() {
-    setRegenerating(true);
-    const result = await regenerateInviteTokenAction(workspaceId);
-    setRegenerating(false);
-    if (result.ok) {
-      setToken(result.token);
-      toast.success("Previous invite link revoked.");
-    } else {
-      toast.error(result.error);
-    }
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite to {workspaceName}</DialogTitle>
           <DialogDescription>
-            Anyone with this link can join as a member. Regenerate to revoke a
-            link that has spread too far.
+            Anyone who signs in with this link can join the workspace and access all its
+            documents. Existing members keep their current permissions.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex items-center gap-2">
-          <Input
-            readOnly
-            value={link}
-            placeholder="Loading…"
-            aria-label="Invite link"
-            onFocus={(event) => event.currentTarget.select()}
-            className="font-mono text-xs"
-          />
-          <Button
-            variant="outline"
-            size="icon-sm"
-            onClick={() => void copy()}
-            disabled={!link}
-            aria-label="Copy invite link"
-          >
-            {copied ? <CheckIcon /> : <CopyIcon />}
-          </Button>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-xs text-muted-foreground">
-            {copied ? "Copied to clipboard." : null}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void regenerate()}
-            disabled={regenerating || !token}
-          >
-            <RefreshCwIcon data-icon="inline-start" />
-            Regenerate link
-          </Button>
-        </div>
+        {open && <InviteOptions key={workspaceId} workspaceId={workspaceId} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function InviteOptions({ workspaceId }: { workspaceId: string }) {
+  const [role, setRole] = useState<InviteRole>("member");
+  return (
+    <FieldGroup>
+      <Field>
+        <ToggleGroup
+          variant="outline"
+          spacing={0}
+          aria-label="Invite permissions"
+          value={[role]}
+          onValueChange={([next]) => {
+            if (isInviteRole(next)) setRole(next);
+          }}
+        >
+          <ToggleGroupItem className="flex-1" value="member">
+            Can edit
+          </ToggleGroupItem>
+          <ToggleGroupItem className="flex-1" value="viewer">
+            Can view
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <FieldDescription>
+          {role === "member"
+            ? "Editors can create, change and delete documents and folders."
+            : "Viewers can read and download documents."}
+        </FieldDescription>
+      </Field>
+      {/* Never show a previous role's token, even briefly while loading. */}
+      <InviteLink key={role} workspaceId={workspaceId} role={role} />
+    </FieldGroup>
+  );
+}
+
+function InviteLink({ workspaceId, role }: { workspaceId: string; role: InviteRole }) {
+  const [result, setResult] = useState<InviteResult | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getInviteTokenAction(workspaceId, role)
+      .then((next) => {
+        if (!cancelled) setResult(next);
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ ok: false, error: "Could not load the invite link." });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, role]);
+
+  const link = result?.ok ? `${window.location.origin}/app/join/${result.token}` : "";
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success("Invite link copied.");
+    } catch {
+      toast.error("Could not copy the link. Select it and copy manually.");
+    }
+  }
+
+  async function refresh() {
+    const rotate = result?.ok;
+    setResult(null);
+    try {
+      const next = rotate
+        ? await regenerateInviteTokenAction(workspaceId, role)
+        : await getInviteTokenAction(workspaceId, role);
+      setResult(next);
+      if (rotate && next.ok) toast.success("Previous invite link revoked.");
+    } catch {
+      setResult({ ok: false, error: "Could not load the invite link." });
+    }
+  }
+
+  return (
+    <Field data-invalid={result?.ok === false}>
+      <InputGroup>
+        <InputGroupInput
+          readOnly
+          value={link}
+          placeholder={result ? "Link unavailable" : "Loading…"}
+          aria-label="Invite link"
+          aria-invalid={result?.ok === false}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            size="icon-xs"
+            onClick={() => void copy()}
+            disabled={!link}
+            aria-label="Copy invitation URL"
+          >
+            <CopyIcon />
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+      {result && !result.ok ? (
+        <FieldError>{result.error}</FieldError>
+      ) : (
+        <FieldDescription>
+          Regenerating revokes only the previous {role === "member" ? "edit" : "view"} link.
+        </FieldDescription>
+      )}
+      <div className="flex justify-end">
+        <Button variant="ghost" size="sm" onClick={() => void refresh()} disabled={!result}>
+          <RefreshCwIcon data-icon="inline-start" />
+          {result?.ok === false ? "Try again" : "Regenerate link"}
+        </Button>
+      </div>
+    </Field>
   );
 }
