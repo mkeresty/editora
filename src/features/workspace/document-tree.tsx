@@ -178,23 +178,6 @@ export function DocumentTree({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [syncing, pathname, router]);
-  const [folderDialogFor, setFolderDialogFor] = useState<
-    TreeFolder | "new" | null
-  >(null);
-  const [pendingFolderDelete, setPendingFolderDelete] =
-    useState<PendingFolderDelete>(null);
-
-  // The command palette and ⌘⌥C open this dialog from anywhere in the shell.
-  useEffect(() => {
-    if (!writable) return;
-    function onNewCollection() {
-      setFolderDialogFor("new");
-    }
-    window.addEventListener("editora:new-collection", onNewCollection);
-    return () =>
-      window.removeEventListener("editora:new-collection", onNewCollection);
-  }, [writable]);
-
   const rootDocuments = documents.filter((doc) => doc.folderId === null);
 
   function handleNewDocument(folderId: string | null = null) {
@@ -233,7 +216,7 @@ export function DocumentTree({
               aria-label="New collection"
               title="New collection"
               className="-my-[5px] shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              onClick={() => setFolderDialogFor("new")}
+              onClick={() => window.dispatchEvent(new Event("editora:new-collection"))}
             >
               <FolderPlusIcon />
             </Button>
@@ -255,8 +238,8 @@ export function DocumentTree({
             index={index}
             documents={documents.filter((doc) => doc.folderId === folder.id)}
             activePath={pathname}
-            onRename={() => setFolderDialogFor(folder)}
-            onDelete={() => setPendingFolderDelete(folder)}
+            onRename={() => openCollectionAction("rename", folder.id)}
+            onDelete={() => openCollectionAction("delete", folder.id)}
           />
         ))}
         {rootDocuments.map((doc) => (
@@ -281,6 +264,194 @@ export function DocumentTree({
           </li>
         ) : null}
       </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+type CollectionAction = { action: "rename" | "delete"; id: string };
+
+function openCollectionAction(action: CollectionAction["action"], id: string) {
+  window.dispatchEvent(
+    new CustomEvent<CollectionAction>("editora:collection-action", {
+      detail: { action, id },
+    }),
+  );
+}
+
+// Mount outside the sidebar. Mobile sheets and collapsed collections unmount
+// their rows, but the current document's commands must remain available.
+export function TreeActions({
+  workspaceId,
+  writable,
+  folders,
+  documents,
+  onHome,
+}: {
+  workspaceId: string;
+  writable: boolean;
+  folders: TreeFolder[];
+  documents: TreeDocument[];
+  onHome: () => void;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const active = documents.find((doc) => pathname === `/app/doc/${doc.id}`);
+  const collection = folders.find((folder) => folder.id === active?.folderId);
+  const [deleting, setDeleting] = useState(false);
+  const [move, setMove] = useState<TreeDocument | null>(null);
+  const [remove, setRemove] = useState<TreeDocument | null>(null);
+  const [folderDialogFor, setFolderDialogFor] = useState<
+    TreeFolder | "new" | null
+  >(null);
+  const [pendingFolderDelete, setPendingFolderDelete] =
+    useState<PendingFolderDelete>(null);
+
+  // The command palette and ⌘⌥C open this dialog from anywhere in the shell.
+  useEffect(() => {
+    if (!writable) return;
+    function onNewCollection() {
+      setFolderDialogFor("new");
+    }
+    window.addEventListener("editora:new-collection", onNewCollection);
+    return () =>
+      window.removeEventListener("editora:new-collection", onNewCollection);
+  }, [writable]);
+
+  useEffect(() => {
+    if (!writable) return;
+    function onCollectionAction(event: Event) {
+      const { action, id } = (event as CustomEvent<CollectionAction>).detail;
+      const folder = folders.find((item) => item.id === id);
+      if (!folder) return;
+      if (action === "rename") setFolderDialogFor(folder);
+      if (action === "delete" && !folder.connected) setPendingFolderDelete(folder);
+    }
+    window.addEventListener("editora:collection-action", onCollectionAction);
+    return () =>
+      window.removeEventListener("editora:collection-action", onCollectionAction);
+  }, [folders, writable]);
+
+  if (!writable) return null;
+
+  function moveTo(folderId: string | null) {
+    if (!move) return;
+    setMove(null);
+    void runTreeAction(moveDocumentAction(move.id, folderId), router);
+  }
+
+  return (
+    <>
+      {active && (
+        <div hidden>
+          <Button
+            data-command="duplicateDocument"
+            onClick={() =>
+              void runTreeAction(duplicateDocumentAction(active.id), router)
+            }
+          >
+            Duplicate document
+          </Button>
+          {folders.length > 0 && (
+            <Button data-command="moveDocument" onClick={() => setMove(active)}>
+              Move document
+            </Button>
+          )}
+          <Button data-command="deleteDocument" onClick={() => setRemove(active)}>
+            Delete document
+          </Button>
+          {collection && (
+            <>
+              <Button
+                data-command="renameCollection"
+                onClick={() => setFolderDialogFor(collection)}
+              >
+                Rename collection
+              </Button>
+              {!collection.connected && (
+                <Button
+                  data-command="deleteCollection"
+                  onClick={() => setPendingFolderDelete(collection)}
+                >
+                  Delete collection
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <Dialog open={!!move} onOpenChange={(open) => !open && setMove(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Move to collection</DialogTitle>
+            <DialogDescription className="wrap-anywhere">
+              Choose a new location for “{move?.title}”.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-[50svh] flex-col gap-1 overflow-y-auto">
+            <Button
+              variant="ghost"
+              className="shrink-0 justify-start"
+              disabled={move?.folderId === null}
+              onClick={() => moveTo(null)}
+            >
+              Workspace root
+            </Button>
+            {folders.map((folder) => (
+              <Button
+                key={folder.id}
+                variant="ghost"
+                className="shrink-0 justify-start"
+                disabled={move?.folderId === folder.id}
+                onClick={() => moveTo(folder.id)}
+              >
+                <FolderIcon data-icon="inline-start" />
+                <span className="truncate">{folder.name}</span>
+                {folder.syncing && " · GitHub auto-sync"}
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        open={!!remove}
+        onOpenChange={(open) => !open && !deleting && setRemove(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="wrap-anywhere">
+              Delete “{remove?.title}”?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the document from this workspace for everyone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              variant="destructive"
+              onClick={async () => {
+                if (!remove || deleting) return;
+                setDeleting(true);
+                try {
+                  const result = await deleteDocumentAction(remove.id);
+                  if (!result.ok) toast.error(result.error);
+                  else {
+                    setRemove(null);
+                    onHome();
+                  }
+                } catch {
+                  toast.error("Could not delete the document. Try again.");
+                } finally {
+                  setDeleting(false);
+                }
+              }}
+            >
+              Delete document
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <NameDialog
         key={
@@ -345,7 +516,7 @@ export function DocumentTree({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </SidebarGroup>
+    </>
   );
 }
 
