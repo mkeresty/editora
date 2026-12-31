@@ -14,7 +14,13 @@ export const dynamic = "force-dynamic";
 const title = "Collaborative Markdown editor with two-way GitHub sync";
 const description =
   "Write and comment together in real time. Sync Markdown files both ways with a GitHub folder. Try Editora’s open-source editor without signing up.";
-const mark = "https://editora.sh/editora-e-mark.png";
+const socialImage = {
+  url: "https://editora.sh/brand/social.png",
+  width: 1200,
+  height: 630,
+  type: "image/png",
+  alt: "Editora — Write Markdown together. Two-way GitHub sync.",
+};
 
 export const metadata: Metadata = {
   title: { absolute: `${title} · Editora` },
@@ -24,13 +30,15 @@ export const metadata: Metadata = {
     title: `Editora · ${title}`,
     description,
     url: "https://editora.sh/",
-    images: [{ url: mark, width: 512, height: 512, alt: "Editora" }],
+    siteName: "Editora",
+    type: "website",
+    images: [socialImage],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: `Editora · ${title}`,
     description,
-    images: [mark],
+    images: [socialImage],
   },
 };
 
