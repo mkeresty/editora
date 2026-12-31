@@ -370,6 +370,7 @@ export async function saveDocumentContent(input: {
   userId: string;
   documentId: string;
   title?: string;
+  expectedTitle?: string;
   contentMd?: string;
 }) {
   if (input.contentMd !== undefined && process.env.NEXT_PUBLIC_COLLAB_HOST) {
@@ -378,14 +379,29 @@ export async function saveDocumentContent(input: {
   if (input.title === undefined && input.contentMd === undefined) {
     throw new Error("Missing document changes");
   }
-  await withWriteAccess(
+  const title = input.title === undefined ? undefined : input.title.trim() || "Untitled";
+  return withWriteAccess(
     input.userId,
     { kind: "document", id: input.documentId },
     async (tx, workspaceId) => {
+      const target = and(eq(document.id, input.documentId), eq(document.workspaceId, workspaceId));
+      if (title !== undefined && input.expectedTitle !== undefined) {
+        // Hold the row lock through the write. Compare the decoded title,
+        // and accept a retry if an earlier successful response was lost.
+        const [current] = await tx
+          .select({ title: document.title })
+          .from(document)
+          .where(target)
+          .for("update");
+        if (!current) throw new Error("Document not found");
+        if (current.title !== input.expectedTitle && current.title !== title) {
+          return { ok: false as const, error: "Title changed", currentTitle: current.title };
+        }
+      }
       const [saved] = await tx
         .update(document)
         .set({
-          ...(input.title !== undefined ? { title: input.title.trim() || "Untitled" } : {}),
+          ...(title !== undefined ? { title } : {}),
           // Solo writes invalidate any old room snapshot before collaboration resumes.
           ...(input.contentMd !== undefined
             ? { contentMd: input.contentMd, ydocState: null }
@@ -393,7 +409,7 @@ export async function saveDocumentContent(input: {
           updatedBy: input.userId,
           updatedAt: new Date(),
         })
-        .where(and(eq(document.id, input.documentId), eq(document.workspaceId, workspaceId)))
+        .where(target)
         .returning({
           documentId: document.id,
           title: document.title,
@@ -402,6 +418,7 @@ export async function saveDocumentContent(input: {
         });
       if (!saved) throw new Error("Document not found");
       await recordDocumentVersion(tx, saved);
+      return { ok: true as const, savedTitle: saved.title };
     },
   );
 }

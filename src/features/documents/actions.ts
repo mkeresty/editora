@@ -12,7 +12,6 @@ import {
   deleteFolderForUser,
   duplicateDocument,
   moveDocumentToFolder,
-  renameDocument,
   renameFolderForUser,
   saveDocumentContent,
 } from "@/lib/documents/server";
@@ -60,16 +59,11 @@ export async function createFolderAction(workspaceId: string, name: string): Pro
 export async function renameDocumentAction(
   documentId: string,
   title: string,
+  expectedTitle: string,
 ): Promise<ActionResult> {
-  try {
-    const userId = await requireUserId();
-    await renameDocument({ userId, documentId, title });
-    revalidateApp();
-    return { ok: true };
-  } catch (error) {
-    console.error("renameDocumentAction failed:", error);
-    return { ok: false, error: "Could not rename the document" };
-  }
+  const result = await saveDocumentAction({ documentId, title, expectedTitle });
+  if (result.ok) revalidateApp();
+  return result;
 }
 
 export async function deleteDocumentAction(documentId: string): Promise<ActionResult> {
@@ -143,17 +137,23 @@ export async function deleteFolderAction(folderId: string): Promise<ActionResult
 export async function saveDocumentAction(input: {
   documentId: string;
   title?: string;
+  expectedTitle?: string;
   contentMd?: string;
-}): Promise<ActionResult> {
+}): Promise<
+  | { ok: true; savedTitle: string }
+  | { ok: false; error: string; currentTitle?: string }
+> {
   try {
     const userId = await requireUserId();
-    await saveDocumentContent({
+    if (input.title !== undefined && typeof input.expectedTitle !== "string") {
+      return { ok: false, error: "Missing original title" };
+    }
+    return await saveDocumentContent({
       userId,
       documentId: input.documentId,
-      ...(input.title !== undefined && { title: input.title }),
+      ...(input.title !== undefined && { title: input.title, expectedTitle: input.expectedTitle }),
       ...(input.contentMd !== undefined && { contentMd: input.contentMd }),
     });
-    return { ok: true };
   } catch (error) {
     console.error("saveDocumentAction failed:", error);
     return { ok: false, error: "Save failed" };

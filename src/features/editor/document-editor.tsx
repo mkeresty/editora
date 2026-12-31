@@ -205,17 +205,18 @@ function ReadyEditor({
   const draftKey = JSON.stringify([user.id, initialDocument.id]);
   const [saves] = useState(() =>
     (canEdit ? interruptedWrites.get(draftKey) : undefined) ??
-    new DocumentSaves(initialDocument.id, collaborative, saveDocumentAction),
+    new DocumentSaves(initialDocument.id, collaborative, saveDocumentAction, initialDocument.title),
   );
   const apiStatus = useSyncExternalStore(saves.subscribe, saves.getStatus, saves.getStatus);
   const apiSavedAt = saves.savedAt;
-  const [title, setTitle] = useState(() => saves.pending.title ?? initialDocument.title);
+  const title = useSyncExternalStore(saves.subscribe, saves.getTitle, saves.getTitle);
+  const sharedTitle = useSyncExternalStore(
+    saves.subscribe, saves.getTitleConflict, saves.getTitleConflict,
+  );
   const router = useRouter();
-  const [serverTitle, setServerTitle] = useState(initialDocument.title);
-  if (serverTitle !== initialDocument.title) {
-    setServerTitle(initialDocument.title);
-    if (!saves.dirty) setTitle(initialDocument.title);
-  }
+  useLayoutEffect(() => {
+    saves.receiveTitle(initialDocument.title);
+  }, [saves, initialDocument.title]);
   // Only the authorized page load supplies a title. Ignore peer data, and
   // coalesce overlapping requests so an active room does not flood the app.
   useEffect(() => {
@@ -396,7 +397,7 @@ function ReadyEditor({
     if (apiStatus !== "dirty" && !draftDirty) return;
     const timer = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [apiStatus, draftDirty, markdownDraft, flushSave, editor]);
+  }, [apiStatus, draftDirty, markdownDraft, flushSave, editor, title]);
 
   // Flush buffered fields before the room is torn down during navigation.
   const flushRef = useRef(flushSave);
@@ -619,7 +620,6 @@ function ReadyEditor({
 
   function markDirtyTitle(value: string) {
     if (!canEdit) return;
-    setTitle(value);
     saves.edit({ title: value });
   }
 
@@ -749,6 +749,15 @@ function ReadyEditor({
           {canEdit ? (
             <SaveStatusIndicator status={status} savedAt={savedAt} />
           ) : <span>View only</span>}
+          {sharedTitle !== null && canEdit ? (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => scrollRef.current?.scrollTo({ top: 0 })}
+            >
+              Review title
+            </Button>
+          ) : null}
           {apiStatus === "error" && canEdit ? (
             <Button variant="outline" size="xs" onClick={() => void flushSave()}>Retry save</Button>
           ) : null}
@@ -844,6 +853,21 @@ function ReadyEditor({
             style={{ fontSize: `${2.6875 - 0.95 * scrollProgress}rem` }}
             className="mb-3.5 w-full bg-transparent font-heading leading-[1.05] font-medium tracking-[-0.045em] text-editor-foreground outline-none transition-[font-size] duration-75 ease-out placeholder:text-muted-foreground/60"
           />
+          {sharedTitle !== null && canEdit ? (
+            <div role="alert" className="mb-4 flex flex-col gap-3 rounded-lg border bg-muted p-4 text-sm">
+              <p className="wrap-anywhere">
+                The shared title changed to <strong>{sharedTitle}</strong>. Your title above is still unsaved.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void saves.resolveTitle("shared")}>
+                  Use shared title
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void saves.resolveTitle("mine")}>
+                  Keep my title
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b pb-6 text-xs text-muted-foreground">
             {initialDocument.folderName ? (
               <span className="rounded-full bg-muted px-2 py-1 font-semibold text-secondary-foreground">
@@ -971,16 +995,15 @@ function SaveStatusIndicator({
   status: SaveStatus;
   savedAt: Date | null;
 }) {
-  const label =
-    status === "saving"
-      ? "Saving…"
-      : status === "error"
-        ? "Save failed"
-        : status === "dirty"
-          ? "Unsaved changes"
-          : savedAt
-            ? `Saved ${savedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-            : "Saved";
+  const label = {
+    saving: "Saving…",
+    error: "Save failed",
+    conflict: "Title conflict",
+    dirty: "Unsaved changes",
+    saved: savedAt
+      ? `Saved ${savedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+      : "Saved",
+  }[status];
   return (
     <span
       className="inline-flex items-center gap-1.5 text-xs text-editor-muted-foreground"
