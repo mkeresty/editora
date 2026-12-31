@@ -46,14 +46,15 @@ export function VerifyEmail({ email, conflict }: { email: string; conflict: bool
         setSent(true);
       } else {
         const result = await authClient.emailOtp.verifyEmail({ email, otp: code.trim() });
-        if (result.error) {
-          setError("This code could not be verified. Check the code or request a new one.");
-          return;
-        }
+        if (result.error) throw new Error("Verification failed");
         window.location.reload();
       }
     } catch {
-      setError("Could not reach the sign-in service. Please try again.");
+      setError(
+        task === "verify"
+          ? "This code could not be verified. Check the code or request a new one."
+          : "Could not reach the sign-in service. Please try again.",
+      );
     } finally {
       setPending(null);
     }

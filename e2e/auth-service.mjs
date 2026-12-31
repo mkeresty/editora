@@ -29,7 +29,7 @@ createServer(async (request, response) => {
       id: randomUUID(),
       name,
       email,
-      emailVerified: true,
+      emailVerified: !email.startsWith("legacy-"),
       createdAt: now,
       updatedAt: now,
     };
@@ -47,6 +47,29 @@ createServer(async (request, response) => {
       `${cookie}=${session.token}; HttpOnly; Secure; SameSite=Lax; Path=/`,
     );
     return send({ user, token: session.token });
+  }
+  if (path === "/auth/send-verification-email" && request.method === "POST") {
+    const identity = sessions.get(token);
+    if (!identity) return send({ message: "Sign in first" }, 401);
+    // No email is sent. Only the isolated fixture accepts this test code.
+    identity.verificationRequested = true;
+    return send({ status: true });
+  }
+  if (path === "/auth/email-otp/verify-email" && request.method === "POST") {
+    const identity = sessions.get(token);
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const { email, otp } = JSON.parse(body);
+    if (
+      !identity?.verificationRequested ||
+      identity.user.email !== email ||
+      otp !== "654321"
+    ) {
+      return send({ message: "Invalid code" }, 400);
+    }
+    identity.user.emailVerified = true;
+    delete identity.verificationRequested;
+    return send({ status: true, user: identity.user });
   }
   if (path === "/auth/sign-out" && request.method === "POST") {
     sessions.delete(token);

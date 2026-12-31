@@ -1,0 +1,72 @@
+import postgres from "postgres";
+import { expect, test } from "./fixtures";
+
+test("a legacy workspace requires verified email before linking", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.E2E_HOSTED_AUTH === "1" ||
+      process.env.E2E_EXTERNAL_SERVER === "1",
+    "Exercises only the loopback auth fixture and its local database",
+  );
+  const database = process.env.TEST_DATABASE_URL;
+  if (
+    !database ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(new URL(database).hostname)
+  ) {
+    throw new Error("Legacy fixture requires local PostgreSQL");
+  }
+  const sql = postgres(database, { max: 1, prepare: false });
+  const id = crypto.randomUUID();
+  const email = `legacy-${id}@example.com`;
+  const workspaceId = crypto.randomUUID();
+  const documentId = crypto.randomUUID();
+  try {
+    await sql`insert into "user" (id, name, email) values (${id}, 'Original user', ${email})`;
+    await sql`insert into workspace (id, name, slug, created_by) values (${workspaceId}, 'Original workspace', ${workspaceId}, ${id})`;
+    await sql`insert into workspace_member (workspace_id, user_id, role) values (${workspaceId}, ${id}, 'owner')`;
+    await sql`insert into document (id, workspace_id, title, created_by, updated_by) values (${documentId}, ${workspaceId}, 'Original draft', ${id}, ${id})`;
+
+    await page.goto("/sign-up");
+    await page.getByLabel("Name").fill("Returning user");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill("supersecret1");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Verify your email" }),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.goto(`/app/doc/${documentId}`);
+    await expect(page).toHaveURL(/\/verify-email$/);
+    await expect(page.getByText("Original draft")).toHaveCount(0);
+    for (const path of ["/api/collab/ticket", "/api/search"]) {
+      const response = await page.request.post(path, {
+        data: { documentId, workspaceId, query: "draft" },
+      });
+      expect(response.status()).toBe(403);
+      expect(await response.json()).toEqual({
+        error: "email_verification_required",
+      });
+    }
+
+    await page.getByRole("button", { name: "Send verification email" }).click();
+    const input = page.getByLabel("Verification code");
+    await input.fill("123456");
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await expect(page.getByText(/could not be verified/i)).toBeVisible();
+    const [unlinked] =
+      await sql`select auth_user_id from "user" where id = ${id}`;
+    expect(unlinked.auth_user_id).toBeNull();
+
+    await input.fill("654321");
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page.getByText("Original draft").first()).toBeVisible();
+    const [linked] =
+      await sql`select auth_user_id, email_verified from "user" where id = ${id}`;
+    expect(linked.auth_user_id).toBeTruthy();
+    expect(linked.email_verified).toBe(true);
+  } finally {
+    await sql`delete from "user" where id = ${id}`;
+    await sql.end();
+  }
+});
