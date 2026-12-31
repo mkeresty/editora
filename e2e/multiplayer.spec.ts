@@ -162,3 +162,78 @@ test("a viewer follows edits without gaining workspace or document write control
   ).toHaveCount(0);
   await viewer.close();
 });
+
+test("three users converge, renew grants and revoke a live viewer", async ({
+  page: a,
+  browser,
+}) => {
+  test.setTimeout(195_000);
+  const url = await createDocument(a);
+  const edit = await invite(a);
+  const view = await invite(a, true);
+  const b = await browser.newPage();
+  const c = await browser.newPage();
+  const failures: string[] = [];
+  for (const p of [b, c]) p.on("pageerror", (e) => failures.push(e.name));
+  const editors = [a, b, c].map((p) => p.locator(".tiptap-prose"));
+  try {
+    await Promise.all([signUp(b, "Bob Editor"), signUp(c, "Vera Viewer")]);
+    await Promise.all([join(b, edit), join(c, view)]);
+    await Promise.all([b.goto(url), c.goto(url)]);
+    for (const p of [a, b, c])
+      for (const name of ["Alice Writer", "Bob Editor", "Vera Viewer"]) {
+        await expect(p.getByTitle(new RegExp("^" + name))).toBeVisible();
+      }
+    await expect(editors[2]).toHaveAttribute("contenteditable", "false");
+    await Promise.all(
+      editors.slice(0, 2).map((e) => e.locator("p").last().click()),
+    );
+    await Promise.all([
+      a.keyboard.insertText("Alice "),
+      b.keyboard.insertText("Bob "),
+    ]);
+    for (const e of editors) {
+      await expect.poll(() => documentText(e)).toContain("Alice");
+      await expect.poll(() => documentText(e)).toContain("Bob");
+    }
+    await expect(a.getByText(/Saved \d/)).toBeVisible();
+    const renewal = a.waitForResponse(
+      (r) => r.url().endsWith("/api/collab/ticket") && r.status() === 200,
+      { timeout: 130_000 },
+    );
+    await a.getByRole("button", { name: "Switch workspace" }).click();
+    await a.getByRole("menuitem", { name: "Invite people" }).click();
+    await a.getByRole("button", { name: "Access for Vera Viewer" }).click();
+    await a.getByRole("menuitem", { name: "Remove access" }).click();
+    await a
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Remove access" })
+      .click();
+    await expect(
+      a.getByText("Workspace access removed.", { exact: true }),
+    ).toBeVisible();
+    await a.keyboard.press("Escape");
+    await Promise.all([
+      renewal,
+      expect(c.getByText("Access unavailable", { exact: false })).toBeVisible({
+        timeout: 130_000,
+      }),
+    ]);
+    await expect(a.getByTitle("Vera Viewer", { exact: true })).toHaveCount(0);
+    await placeAtEnd(editors[1]);
+    await b.keyboard.insertText("After renewal");
+    await expect
+      .poll(() => documentText(editors[0]))
+      .toContain("After renewal");
+    await expect(b.getByText(/Saved \d/)).toBeVisible();
+    expect(await documentText(editors[2])).not.toContain("After renewal");
+    expect(failures).toEqual([]);
+    await a.reload();
+    await expect
+      .poll(() => documentText(editors[0]))
+      .toContain("After renewal");
+  } finally {
+    await b.close();
+    await c.close();
+  }
+});

@@ -25,6 +25,12 @@ describe("production deployment preflight", () => {
     expect(
       deploymentErrors({
         ...production,
+        NEXT_PUBLIC_COLLAB_HOST: "https://rooms.example.com/",
+      }),
+    ).toEqual([]);
+    expect(
+      deploymentErrors({
+        ...production,
         DATABASE_URL: "postgres://db.example.com/db?sslmode=verify-full",
         NEXT_PUBLIC_COLLAB_HOST: "rooms.example.com",
       }),

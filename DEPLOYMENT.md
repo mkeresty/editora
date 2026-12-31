@@ -1,6 +1,6 @@
 # Deployment and recovery
 
-The launch requires a Next.js app, Neon Auth, PostgreSQL and one long-running Hocuspocus service. Use one room authority per document. A serverless app alone cannot pass the multiplayer gate. The [launch ledger](LAUNCH.md) tracks the staging work.
+The launch requires a Next.js app, Neon Auth, PostgreSQL and one long-running Hocuspocus service. Use one room authority per document. A serverless app alone cannot pass the multiplayer gate. The [launch ledger](LAUNCH.md) records production verification and open checks. Neon Auth cookies are host-only. Register the exact application origin for OAuth.
 
 ## Configuration
 
@@ -10,8 +10,7 @@ The launch requires a Next.js app, Neon Auth, PostgreSQL and one long-running Ho
 | `CONTENT_ENCRYPTION_KEY` | App and maintenance commands | Generate 32 random bytes using `openssl rand -base64 32`. Store in a secrets manager. Keep a separately protected recovery copy. |
 | `NEON_AUTH_BASE_URL` | App | Branch-specific HTTPS Auth endpoint. Allow the exact application origin in Neon. |
 | `NEON_AUTH_COOKIE_SECRET` | App | Independent random signing secret of at least 32 printable characters. |
-| `NEON_AUTH_COOKIE_DOMAIN` | Vercel production | Defaults to `editora.sh`. Verify the public domain and OAuth callbacks before changing it. Preview and local cookies are host-only. |
-| `NEXT_PUBLIC_COLLAB_HOST` | App build | Bare hostname with optional port. The browser uses WSS on hosted domains. Rebuild when this changes. |
+| `NEXT_PUBLIC_COLLAB_HOST` | App build | Hostname with optional port or an HTTPS origin without a path. The browser uses WSS on hosted domains. Rebuild when this changes. |
 | `COLLAB_API_SECRET` | App and room service | A third independently generated secret. Use identical values for this pair of services only. |
 | `APP_URL` | Room service | Exact HTTPS origin of this app. Redirects are refused. |
 | `PORT` | Room service | Service listen port. Local default is 1999. |

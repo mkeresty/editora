@@ -2,17 +2,26 @@
 
 **Multiplayer is a P0 release gate.** Two independent writers must be able to join, edit, disconnect, resume and recover the same Markdown. A viewer must be able to follow along without acquiring edit rights. Shipping the editor alone does not meet this bar.
 
-This is the implementation tracker for the Native repository. The launch discussion calls the product Editorial.sh. The app, production cookie configuration and deployment notes use Editora and editora.sh. Keep the production identity intact until the public host and OAuth configuration are confirmed together.
+This is the implementation tracker for the Native repository. The launch discussion calls the product Editorial.sh. The app and deployment notes use Editora and editora.sh. Keep the production identity intact until the public host and OAuth configuration are confirmed together.
 
 ## Release status
 
-All local P0 implementation gates passed. OPS-2 is the remaining P0 release gate. The branch has not been pushed or deployed. Before moving any existing installation, schedule the [offline upgrade](DEPLOYMENT.md#offline-encryption-upgrade) with the app and room service stopped.
+[Editora](https://editora.sh) is live at `3f7e041` on [Vercel](https://vercel.com/keresty/editora/8o8qkkQB6E2vWTrvhMG82fhSkHjb) and [Render](https://dashboard.render.com/web/srv-da5qkjqjobas73fjos70/deploys/dep-dcqrdkbncjis739tc7j0). The real-time endpoint is `wss://editora-collab.onrender.com`. Both services use the same main branch. OPS-2 remains open for operational and provider checks.
 
-The 32 tickets include 26 completed or locally verified items. Three await a staging environment or approved provider, one is partially implemented and two are open. The original brand and production cookie domain are unchanged. GitHub import and AI suggestions are separately opt-in.
+### Production verification · 2026-12-30 EST
+
+- 35 production checks passed. Chromium ran 27, including one HTTP readiness probe. Firefox and WebKit each repeated fresh login, permission changes, two-writer reconnect and a read-only session. The bundled WebKit driver failed during page creation on macOS 14, so the WebKit checks used a compatible Playwright 1.51.1 and WebKit 18.4 pair. No repository dependencies changed.
+- Removed all 49 disposable profiles and their managed test identities after checking account markers, membership and authorship boundaries. Confirmed the pre-upgrade profile, workspace, folder, document and version IDs remained. The final encryption scan authenticated 153 protected fields in 73 rows with zero plaintext or rotation candidates.
+- Rehearsed an encrypted backup restore in isolation and compared all ten application tables. The final paused snapshot matched the rehearsal. This backup excludes Neon-managed authentication. Applied migrations through 0008 to hosted PostgreSQL 18 over verified TLS. Four existing Markdown bodies differed from their room snapshots. Saved both representations as eight encrypted recovery versions without replacing either original.
+- Fixed WebSocket host parsing for Render's HTTPS URL and retained upstream Neon OAuth changes. Verified Vercel readiness, HSTS, the private endpoint's anonymous denial and Render's authenticated storage check.
+- Tested with independent temporary hosted identities. Both writers converged after simultaneous edits, a disconnect, edits on both sides and a cold reopen. A three-user Chromium session validated presence, read-only access, grant renewal, removal and continued delivery to authorized peers. The removed viewer received no later edit. A test assertion initially used the wrong matcher for a read-only div. Checking its actual contenteditable attribute fixed the test.
+- Tested hosted sign-up, fresh password login, secure HttpOnly session cookies, anonymous return links, workspace isolation, search, discussions, mentions, conflict handling, history, Markdown import and export, collections, deletion, keyboard commands and narrow screens. Google and GitHub reached their provider pages. Personal consent and callbacks remain untested. Legacy-account OTP, GitHub App and AI fixture cases ran locally only.
+
+The 32 tickets include 26 completed or locally verified items. Provider checks, operations, publishing, agent presence and document-only guest access remain tracked below. GitHub import and AI suggestions are separately opt-in.
 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
-| OPS-2 | Local PostgreSQL, two-browser sessions, a local identity service and a real Hocuspocus process were exercised. | Record the app and room revisions, public origins, valid TLS, verified hosted login and a successful restore from an encrypted backup. |
+| OPS-2 | Production login, multiplayer, TLS and a logical backup restore passed. | Verify social callbacks, email delivery, provider backup retention and restoration, alert delivery and controlled restart under load in staging. |
 | GIT-1A and GIT-2 | Read-only import and diff use mocked provider responses. | Test the GitHub App on an authorized sandbox, then add separately authorized publishing with a final upstream check. |
 | AI-2 and AI-3 | Scoped proposals work with a test adapter. Approved changes go through a human editor. | Verify a real adapter's limits and data policy, then test the separate presence and lifecycle of an agent. |
 | GUEST-1 | Invitations grant workspace membership. Copied document links do not grant access. | Exercise a document-only grant across the page, APIs, discussion, discovery and room service without exposing the rest of the workspace. |
@@ -26,8 +35,8 @@ The 32 tickets include 26 completed or locally verified items. Three await a sta
 | Frozen dependencies, route generation, TypeScript, lint and production build | Passed in a clean checkout |
 | Unit, PostgreSQL, WebSocket and simulated integration checks | 485 passed across 45 test files |
 | Chromium against the built app | 27 passed without retries or skips. The strengthened workspace reload check passed three further runs. |
-| PostgreSQL 17 | Migrations through 0008 replayed with no schema drift. The populated upgrade and rotation authenticated 399 protected values with zero plaintext remaining. |
-| External services | Hosted login, TLS termination, provider access, backups and staging deployment remain unverified. |
+| PostgreSQL 19 | Migrations through 0008 replayed with no schema drift. The populated upgrade and rotation authenticated 399 protected values with zero plaintext remaining. |
+
 
 ## Baseline audit · 2026-12-30 · 8265a12
 
@@ -58,7 +67,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | ENC-3 Transport | P0 | Verified locally | ARCH-1 | Require verified Postgres TLS for remote hosts, HTTPS callbacks, WSS and distinct secrets in production. Reject misconfiguration before production migrations. |
 | QA-1 Launch suite | P0 | Verified locally | ACL-1, WS-1, MP-1, MP-2, ED-1 | Run mandatory concurrent writer, presence, viewer, denied access, recovery, persistence and navigation checks against isolated services. Gate CI on schema, unit, browser, lint, types and production build. |
 | OPS-1 Release preparation | P0 | Verified locally | QA-1, ENC-2, ENC-3 | Document service setup, compatible rollout and rollback. Remove temporary OAuth debug tracing. Verify migration replay and production build without production secrets. |
-| OPS-2 Staging verification | P0 | Pending environment | OPS-1 | Verify real Neon login, OAuth redirect and signed cookies on the approved host. Run cold-start, connection loss and restore checks in staging with service logs and alerts. |
+| OPS-2 Hosted verification | P0 | Live, partial | OPS-1 | Verify real Neon login, OAuth redirect and signed cookies on the approved host. Run cold-start, connection loss and restore checks in staging with service logs and alerts. |
 | SEARCH-1 Discovery | P1 | Verified locally | WS-1 | Keyboard palette returns scoped title and content matches with bounded results. Ignore stale replies and exclude other workspaces. |
 | HIST-1 Revisions | P1 | Verified locally | ACL-1, MP-2 | Save meaningful attributed versions and list them in order. Preserve prior versions and prevent duplicate numbers on concurrent saves. |
 | HIST-2 Review and restore | P1 | Verified locally | HIST-1 | Compare Markdown and restore through the active editor with confirmation. Peers converge. A viewer can inspect but cannot restore. |
@@ -97,13 +106,13 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 
 1. Complete the [offline encryption upgrade](DEPLOYMENT.md#offline-encryption-upgrade) for existing installations. Stop older app and room writers. Confirm encrypted host storage and backups, key custody, retention settings and a restored backup.
 2. Run the [release verification suite](DEVELOPMENT.md#verification). Use the same revision on both services. Monitor the room service’s `/healthz` endpoint and alert on save failures, readiness failures and restarts.
-3. Verify the production domain, OAuth callback, real provider email flow, WebSocket TLS and service health on staging. A production launch remains pending these external checks. The local run did not provision hosting, migrate remote data, register GitHub apps, push a branch or publish content.
+3. Verify OAuth callbacks and email delivery with approved test identities. Repeat multiplayer checks after a cold start and a controlled staging restart.
 4. Optional GitHub import stays hidden until configured. Repository writes, explicit review and publication require a separate publishing workflow. AI suggestions require an approved provider, workspace allowlist, provider quotas and a retention policy. Guest access needs a document-only permission path across UI, actions and rooms.
 
 ## Progress and blockers
 
 - 2026-12-30 — Recovered the launch discussion, audited the baseline and assigned three parallel worktrees. Integrated the additive viewer migration and permission predicates. Started disposable loopback PostgreSQL for migrations and regression tests.
-- Staging credentials and the public domain transition have not been verified. Hosted OAuth and production deployment remain separate release checks.
+- 2026-12-30 — Production upgrade and live testing recorded above. Keep the existing domain and production identity.
 - 2026-12-30 — Integrated ACL, role-specific invites, switching, realtime server and editor, bounded search and attributed revision storage. The first integrated PostgreSQL and socket suite passed 145 tests. Twelve Chromium journeys passed with the local auth fixture. The first two-writer run exposed platform-dependent caret placement in the test. Targeting the paragraph explicitly fixed the assertion.
 - 2026-12-30 — A second work cycle covers review and restore, responsive controls, and quoted discussions. Applied the additive thread migration on the test database. Comments attach to paired Yjs relative positions, with a unique quote fallback for solo documents. Viewers can read threads.
 - 2026-12-30 — Integrated restore, discussions, mentions, inbox, account linking and local Markdown import. Browser checks passed for peer restore, narrower screens, offline title convergence, thread replies, unread links, viewer controls and file selection. Import round-trip review found an image-only paragraph failure and dropped tables. The realtime worktree is handling both. The access worktree is adding membership management. The workspace worktree is implementing scoped activity.
