@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { user } from "@/db/schema";
@@ -11,12 +11,18 @@ type NeonAuthUser = {
   image?: string | null;
 };
 
+export class LegacyEmailVerificationRequired extends Error {
+  constructor() {
+    super("Verify your email before accessing an existing workspace.");
+  }
+}
+
 /**
  * Maps Neon Auth's managed identity to the app's durable profile id.
  *
- * Existing Better Auth users are linked on their first Neon Auth sign-in by
- * email, so their workspaces and documents remain attached to the same local
- * profile. New accounts use their Neon identity id as the profile id.
+ * Only a verified Neon email can claim an unlinked Better Auth profile.
+ * Once linked, the stable identity determines access even after an email
+ * change. New accounts use their Neon identity ID as the profile ID.
  */
 export async function getApplicationUserId(authUser: NeonAuthUser): Promise<string> {
   const [linkedUser] = await db
@@ -33,15 +39,33 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
     .limit(1);
 
   if (emailMatch) {
-    if (emailMatch.authUserId && emailMatch.authUserId !== authUser.id) {
+    if (emailMatch.authUserId === authUser.id) return emailMatch.id;
+    if (emailMatch.authUserId !== null) {
       throw new Error("This email is already linked to another Neon Auth account.");
     }
+    if (authUser.emailVerified !== true) throw new LegacyEmailVerificationRequired();
 
-    await db
+    // Concurrent requests can both observe an unclaimed profile. A claim is
+    // successful only if this update wins or the same identity already won.
+    const [claimed] = await db
       .update(user)
-      .set({ authUserId: authUser.id, updatedAt: new Date() })
-      .where(and(eq(user.id, emailMatch.id), eq(user.email, authUser.email)));
-    return emailMatch.id;
+      .set({ authUserId: authUser.id, emailVerified: true, updatedAt: new Date() })
+      .where(
+        and(
+          eq(user.id, emailMatch.id),
+          eq(user.email, authUser.email),
+          isNull(user.authUserId),
+        ),
+      )
+      .returning({ id: user.id });
+    if (claimed) return claimed.id;
+    const [winner] = await db
+      .select({ id: user.id })
+      .from(user)
+      .where(and(eq(user.id, emailMatch.id), eq(user.authUserId, authUser.id)))
+      .limit(1);
+    if (winner) return winner.id;
+    throw new Error("Could not link this profile to the signed-in account.");
   }
 
   const [createdUser] = await db
