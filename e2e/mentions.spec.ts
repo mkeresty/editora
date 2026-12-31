@@ -41,6 +41,20 @@ test("a mentioned viewer opens the right thread and read state survives reload",
 
     await viewer.bringToFront();
     const inbox = viewer.getByRole("button", { name: /^Mentions/ });
+    const account = viewer.getByRole("button", { name: /^Account:/ });
+    await expect(inbox).toBeVisible();
+    await expect(inbox).toHaveAttribute("title", /^Mentions/);
+    await expect(inbox).toHaveText("");
+    const bellBox = await inbox.boundingBox();
+    const profileBox = await account.boundingBox();
+    if (!bellBox || !profileBox) throw new Error("Missing profile controls");
+    expect(bellBox.x).toBeGreaterThanOrEqual(profileBox.x + profileBox.width);
+    expect(
+      Math.abs(
+        bellBox.y + bellBox.height / 2 - (profileBox.y + profileBox.height / 2),
+      ),
+    ).toBeLessThan(2);
+
     const list = viewer.getByRole("dialog", { name: "Mentions" });
     const item = list.getByRole("button", {
       name: /Please review this wording/,
@@ -60,6 +74,8 @@ test("a mentioned viewer opens the right thread and read state survives reload",
     await expect(discussion).toBeHidden();
 
     await viewer.reload();
+    await viewer.getByRole("button", { name: /Toggle sidebar/ }).click();
+    await expect(inbox).toBeInViewport();
     await inbox.click();
     await expect(item).toBeVisible();
     await expect(item).not.toContainText("Unread");

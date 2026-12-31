@@ -161,16 +161,16 @@ export function AppShell({
             just above the rule, the profile below it. The navigation keeps
             whatever vertical space is left over. */}
         <SidebarFooter className="mt-auto gap-0 p-0 pb-5 group-data-[collapsible=icon]:pb-4">
-          <div className="flex flex-col gap-1 px-[22px] pb-2.5 group-data-[collapsible=icon]:px-2">
+          <div className="px-[22px] pb-2.5 group-data-[collapsible=icon]:px-2">
+            <QuickMenuHint />
+          </div>
+          <div className="mx-[14px] h-px bg-sidebar-border group-data-[collapsible=icon]:mx-2" />
+          <div className="flex items-center gap-2 pt-4 pr-[14px] pl-[22px] group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-2">
+            <UserMenu user={user} />
             <MentionsInbox
               key={activeWorkspace.id}
               workspaceId={activeWorkspace.id}
             />
-            <QuickMenuHint />
-          </div>
-          <div className="mx-[14px] h-px bg-sidebar-border group-data-[collapsible=icon]:mx-2" />
-          <div className="pt-4 px-[22px] group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
-            <UserMenu user={user} />
           </div>
         </SidebarFooter>
         <SidebarRail />
@@ -464,7 +464,7 @@ function UserMenu({ user }: { user: ShellUser }) {
             size="lg"
             aria-label={`Account: ${user.name}`}
             disabled={isPending}
-            className="h-auto gap-2 rounded-lg px-0 py-0 text-xs hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
+            className="h-auto min-w-0 gap-2 rounded-lg px-0 py-0 text-xs hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
           />
         }
       >

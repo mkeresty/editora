@@ -1,6 +1,6 @@
 "use client";
 
-import { BellDotIcon, BellIcon } from "lucide-react";
+import { BellIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +43,7 @@ export function MentionsInbox({ workspaceId }: { workspaceId: string }) {
   const inFlight = useRef(false);
   const generation = useRef(0);
   const unread = mentions.filter((item) => !item.read).length;
+  const label = unread ? `Mentions, ${unread} unread` : "Mentions";
 
   const refresh = useCallback(
     async (force = false) => {
@@ -155,22 +156,18 @@ export function MentionsInbox({ workspaceId }: { workspaceId: string }) {
       <DialogTrigger
         render={
           <SidebarMenuButton
-            aria-label={unread ? `Mentions, ${unread} unread` : "Mentions"}
-            title="Mentions"
-            size="sm"
-            className="gap-2 px-1"
+            aria-label={label}
+            title={label}
+            className="relative size-9 shrink-0 justify-center p-0 md:size-8"
           />
         }
       >
-        {unread ? <BellDotIcon /> : <BellIcon />}
-        <span className="group-data-[collapsible=icon]:hidden">Mentions</span>
+        <BellIcon />
         {unread ? (
-          <Badge
-            variant="secondary"
-            className="ml-auto group-data-[collapsible=icon]:hidden"
-          >
-            {unread}
-          </Badge>
+          <span
+            aria-hidden
+            className="absolute top-1 right-1 size-2 rounded-full bg-sidebar-marker ring-2 ring-sidebar"
+          />
         ) : null}
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md">
