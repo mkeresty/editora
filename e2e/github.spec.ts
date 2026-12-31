@@ -297,3 +297,86 @@ test("a GitHub collection imports two files, reopens from the sidebar and keeps 
   await page.goto(setupHref!);
   await expect(editor).toHaveText("Guide 2");
 });
+
+test("automatic sync imports a folder, commits edits and pulls external changes after browser authorization ends", async ({
+  page,
+  request,
+}) => {
+  const clients = await githubFixture(page);
+  await signUp(page, "Sync Owner");
+  await page.getByRole("link", { name: "Import from GitHub" }).click();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await page
+    .getByRole("button", { name: "Connect folder", exact: true })
+    .click();
+  await page.getByLabel("Collection name").fill("Mirrored notes");
+  await page.getByLabel("GitHub repository").fill("fixtures/handbook");
+  await page.getByLabel("Directory path").fill("mirror");
+  await page.getByRole("button", { name: "Connect and browse" }).click();
+  const approve = page.getByRole("checkbox", {
+    name: "Allow automatic two-way sync",
+  });
+  const authorize = page.getByRole("button", {
+    name: "Authorize automatic sync",
+  });
+  await authorize.click();
+  await expect(approve).not.toBeChecked();
+  expect(clients).toEqual(["fixture-client"]);
+  await approve.check();
+  await authorize.click();
+  const stop = page.getByRole("button", { name: "Stop sync" });
+  await expect(stop).toBeVisible();
+  expect(clients).toEqual(["fixture-client", "fixture-publisher"]);
+  await expect(
+    page.getByRole("button", { name: "Add selected notes" }),
+  ).toHaveCount(0);
+  const github = page.url();
+  await page.getByRole("button", { name: "End GitHub session" }).click();
+  await page.waitForURL(/\/app$/);
+  await page.goto(github);
+  await expect(stop).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Connect GitHub" }),
+  ).toBeVisible();
+
+  const tick = async () => {
+    const result = await request.post("/api/collab/github-sync", {
+      headers: { "x-collab-secret": process.env.EDITORIAL_TEST_ROOM_SECRET! },
+    });
+    expect(result.ok()).toBe(true);
+    await page.reload();
+  };
+  const intro = page.getByRole("link", { name: "mirror/intro.md" });
+  const setup = page.getByRole("link", { name: "mirror/setup.md" });
+  await expect(async () => {
+    await tick();
+    await expect(intro).toBeVisible({ timeout: 1000 });
+    await expect(setup).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20000 });
+  const setupHref = await setup.getAttribute("href");
+  await intro.click();
+  await expect(page.locator(".tiptap-prose h1")).toHaveText("Starting point");
+  await expect(page.locator(".tiptap-prose")).toBeEditable();
+  await page.getByRole("button", { name: "Markdown source" }).click();
+  await page.getByLabel("Document markdown source").fill("# Sent from Editora");
+  await expect(page.getByText(/Saved \d/)).toBeVisible();
+  await page.goto(github);
+  // The fixture adds a new file and changes setup.md only after it receives
+  // the expected branch, path and contents in an automatic commit.
+  await expect(async () => {
+    await tick();
+    await expect(
+      page.getByRole("link", { name: "mirror/added.md" }),
+    ).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 35000, intervals: [1500, 3000] });
+  await expect(setup).toHaveAttribute("href", setupHref!);
+  await setup.click();
+  await expect(page.locator(".tiptap-prose h1")).toHaveText(
+    "Changed on GitHub",
+  );
+  await page.goto(github);
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await page.reload();
+  await expect(stop).toHaveCount(0);
+});

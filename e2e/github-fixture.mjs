@@ -23,6 +23,18 @@ let head = "a".repeat(40);
 let blob = "b".repeat(40);
 let content = "# Original";
 const tree = "c".repeat(40);
+const syncTree = "9".repeat(40);
+function syncFile(path, text) {
+  const sha = createHash("sha1")
+    .update("blob " + Buffer.byteLength(text) + "\0")
+    .update(text)
+    .digest("hex");
+  return { path, text, sha };
+}
+const synced = [
+  syncFile("intro.md", "# Starting point"),
+  syncFile("setup.md", "# Setup"),
+];
 const docsTree = "4".repeat(40);
 const docs = ["intro.md", "setup.markdown", "attachment.txt"].map(
   (name, i) => ({
@@ -63,6 +75,8 @@ globalThis.fetch = async function (input, options) {
       access_token: publisher ? writer : reader,
       token_type: "bearer",
       expires_in: 1800,
+      refresh_token: "ghr_fixture",
+      refresh_token_expires_in: 15897600,
     });
   }
   if (url.origin !== "https://api.github.com") return reject();
@@ -74,12 +88,27 @@ globalThis.fetch = async function (input, options) {
       case "/user/installations":
         return Response.json({
           total_count: 1,
-          installations: [{ id: 7, account: { login: "fixtures" } }],
+          installations: [
+            {
+              id: 7,
+              account: { login: "fixtures" },
+              permissions: {
+                contents: bearer === "Bearer " + writer ? "write" : "read",
+              },
+            },
+          ],
         });
       case "/user/installations/7/repositories":
         return Response.json({
           total_count: 1,
-          repositories: [{ id: 301, full_name: repo, default_branch: "main" }],
+          repositories: [
+            {
+              id: 301,
+              full_name: repo,
+              default_branch: "main",
+              permissions: { push: bearer === "Bearer " + writer },
+            },
+          ],
         });
       case "/repos/" + repo + "/branches/main":
         return Response.json({
@@ -91,6 +120,7 @@ globalThis.fetch = async function (input, options) {
           sha: tree,
           truncated: false,
           tree: [
+            { type: "tree", path: "mirror", mode: "040000", sha: syncTree },
             { type: "tree", path: "docs", mode: "040000", sha: docsTree },
             ...(createdContent
               ? [{ type: "tree", path: "notes", mode: "040000", sha: folder }]
@@ -103,6 +133,18 @@ globalThis.fetch = async function (input, options) {
               size: Buffer.byteLength(content),
             },
           ],
+        });
+      case "/repos/" + repo + "/git/trees/" + syncTree:
+        return Response.json({
+          sha: syncTree,
+          truncated: false,
+          tree: synced.map(({ path, sha, text }) => ({
+            path,
+            sha,
+            type: "blob",
+            mode: "100644",
+            size: Buffer.byteLength(text),
+          })),
         });
       case "/repos/" + repo + "/git/trees/" + docsTree:
         return Response.json({
@@ -147,7 +189,7 @@ globalThis.fetch = async function (input, options) {
           content: Buffer.from(content).toString("base64"),
         });
     }
-    const doc = docs.find(
+    const doc = [...docs, ...synced].find(
       (entry) => url.pathname === "/repos/" + repo + "/git/blobs/" + entry.sha,
     );
     if (doc)
@@ -183,6 +225,29 @@ globalThis.fetch = async function (input, options) {
   const inputData = variables.input;
   const changes = inputData?.fileChanges;
   const addition = changes?.additions?.[0];
+  if (query.trim().startsWith("mutation SyncMarkdown")) {
+    if (
+      inputData.branch.id !== "branch" ||
+      inputData.expectedHeadOid !== head ||
+      changes.deletions ||
+      changes.additions.length !== 1 ||
+      addition.path !== "mirror/intro.md"
+    )
+      return reject();
+    const next = Buffer.from(addition.contents, "base64").toString();
+    if (next.trimEnd() !== "# Sent from Editora") return reject();
+    synced[0] = syncFile("intro.md", next);
+    head = "8".repeat(40);
+    const committed = head;
+    // Only a successful, head-pinned Editora write triggers an independent
+    // follow-up commit from a GitHub contributor in this fixture.
+    synced[1] = syncFile("setup.md", "# Changed on GitHub");
+    synced.push(syncFile("added.md", "# Added on GitHub"));
+    head = "f".repeat(40);
+    return Response.json({
+      data: { createCommitOnBranch: { commit: { oid: committed } } },
+    });
+  }
   if (
     !query.trim().startsWith("mutation PublishMarkdown") ||
     variables.path !== addition?.path ||

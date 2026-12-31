@@ -15,9 +15,10 @@ const database = process.env.TEST_DATABASE_URL;
 const restart = process.env.E2E_RESTART === "1";
 if (restart && (external || hosted))
   throw new Error("Room restart tests require the local fixture stack.");
-const secret = restart
-  ? (process.env.EDITORIAL_TEST_ROOM_SECRET ??= randomUUID())
-  : randomUUID();
+const secret =
+  restart || (!external && !hosted)
+    ? (process.env.EDITORIAL_TEST_ROOM_SECRET ??= randomUUID())
+    : randomUUID();
 // Workers and the local Next.js process use the same disposable data key.
 // Never copy a deployed key from a developer's environment into test data.
 process.env.EDITORIAL_TEST_KEY ??= randomBytes(32).toString("base64");
@@ -89,6 +90,7 @@ export default defineConfig({
             ...(!hosted
               ? {
                   NODE_OPTIONS: "--import=./e2e/github-fixture.mjs",
+                  GITHUB_SYNC_REPOSITORIES: "fixtures/handbook",
                   GITHUB_PUBLISH_CLIENT_ID: "fixture-publisher",
                   GITHUB_PUBLISH_CLIENT_SECRET: "fixture-publisher-secret",
                   GITHUB_APP_CLIENT_ID: "fixture-client",
