@@ -51,6 +51,7 @@ type HistoryProps = {
   canRestore: boolean;
   current: DocumentState;
   onRestore: (version: DocumentState, expected: DocumentState) => boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 const unavailable =
@@ -58,8 +59,12 @@ const unavailable =
 
 export function HistoryDialog(props: HistoryProps) {
   const [open, setOpen] = useState(false);
+  function changeOpen(next: boolean) {
+    props.onOpenChange?.(next);
+    setOpen(next);
+  }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger
         render={
           <Button
@@ -83,7 +88,7 @@ export function HistoryDialog(props: HistoryProps) {
           <HistoryPanel
             key={props.documentId}
             {...props}
-            onClose={() => setOpen(false)}
+            onClose={() => changeOpen(false)}
           />
         ) : null}
       </DialogContent>
