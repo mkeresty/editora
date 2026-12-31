@@ -7,10 +7,19 @@ import {
   CheckIcon,
   MessageSquareTextIcon,
   RefreshCwIcon,
+  SparklesIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -44,17 +53,26 @@ import {
   type CommentAnchor,
   type CommentResult,
   type Thread,
+  type SuggestionDecision,
 } from "@/lib/comments/types";
 import { useGlobalShortcuts } from "@/lib/shortcuts/use-shortcuts";
+import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/utils/time";
 import {
   createThreadAction,
+  decideSuggestionAction,
+  requestSuggestionAction,
   listMentionCandidatesAction,
   listThreadsAction,
   replyToThreadAction,
   setThreadResolvedAction,
 } from "./actions";
-import { getCommentAnchor, selectCommentAnchor } from "./anchors";
+import {
+  canSuggest,
+  getCommentAnchor,
+  prepareSuggestion,
+  selectCommentAnchor,
+} from "./anchors";
 
 type Member = { id: string; name: string };
 type Props = {
@@ -63,6 +81,7 @@ type Props = {
   provider: HocuspocusProvider | null;
   canEdit: boolean;
   source: boolean;
+  suggestionHost?: string | null;
 };
 
 export function Discussions({
@@ -71,6 +90,7 @@ export function Discussions({
   provider,
   canEdit,
   source,
+  suggestionHost,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<CommentAnchor | null>(null);
@@ -82,6 +102,29 @@ export function Discussions({
   const [pending, setPending] = useState(false);
   const sequence = useRef(0);
   const jump = useRef(false);
+  const active = useRef<Editor | null>(null);
+  const [manualRecovery, setManualRecovery] = useState<string>();
+
+  useLayoutEffect(() => {
+    active.current = canEdit && !source ? editor : null;
+    return () => {
+      active.current = null;
+    };
+  }, [editor, canEdit, source]);
+
+  function editableNow() {
+    return (
+      active.current === editor &&
+      !editor.isDestroyed &&
+      editor.isEditable &&
+      (!provider ||
+        (provider.synced &&
+          provider.isAuthenticated &&
+          provider.authorizedScope === "read-write" &&
+          provider.configuration.websocketProvider.webSocket?.readyState ===
+            WebSocket.OPEN))
+    );
+  }
 
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
@@ -184,27 +227,90 @@ export function Discussions({
         ?.scrollIntoView({ block: "nearest" });
   }, [linked, open]);
 
-  async function mutate(action: () => Promise<CommentResult>) {
+  async function mutate(
+    action: () => Promise<CommentResult>,
+    onSuccess?: () => void,
+  ) {
     if (!canEdit || pending) return false;
     setPending(true);
     try {
       const result = await action();
       if (!result.ok) {
         toast.error(result.error);
+        await refresh();
         return false;
       }
+      onSuccess?.();
       provider?.sendStateless(COMMENTS_CHANGED);
       await refresh();
       return true;
     } catch {
       toast.error(
-        "Could not save the comment. Check your connection and try again.",
+        "Could not confirm this change. Refresh comments before trying again.",
       );
       return false;
     } finally {
       setPending(false);
     }
   }
+
+  function decide(thread: Thread, decision: SuggestionDecision) {
+    const proposal = thread.suggestion;
+    if (!proposal || proposal.decision !== null || thread.resolved) return;
+    const approve = decision === "approved";
+    if (approve && !editableNow()) {
+      toast.error("Reconnect and return to Write mode before approving.");
+      return;
+    }
+    const apply = approve
+      ? prepareSuggestion(editor, thread.anchor, proposal.replacement)
+      : null;
+    if (approve && !apply) {
+      toast.error(
+        "The original passage changed. Select the current text and request a new copyedit.",
+      );
+      return;
+    }
+    void mutate(
+      () => decideSuggestionAction(documentId, thread.id, decision),
+      () => {
+        // Apply synchronously after the successful claim, before refreshing
+        // comments. Another reviewer or a stale editor must never write.
+        if (apply && (!editableNow() || !apply())) {
+          setManualRecovery(thread.id);
+          toast.error(
+            "Approved, but the edit could not be applied. Copy the replacement from Resolved.",
+          );
+        } else if (apply) {
+          toast.success("Suggestion applied.");
+        }
+        setTarget(thread.id);
+        setResolved(true);
+      },
+    );
+  }
+
+  const offer =
+    anchor && suggestionHost && canEdit && !source && canSuggest(editor, anchor)
+      ? {
+          host: suggestionHost,
+          request: async (keepDraft: boolean) => {
+            if (!editableNow() || !canSuggest(editor, anchor)) {
+              toast.error(
+                "Reconnect and select the current passage in Write mode.",
+              );
+              return;
+            }
+            const ok = await mutate(() =>
+              requestSuggestionAction(documentId, anchor, suggestionHost),
+            );
+            if (ok) {
+              if (!keepDraft) setAnchor(null);
+              toast.success("Copyedit shared for review.");
+            }
+          },
+        }
+      : undefined;
 
   return (
     <Sheet open={open} onOpenChange={(next) => changeOpen(next)}>
@@ -264,8 +370,9 @@ export function Discussions({
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
           {anchor && canEdit && !showResolved ? (
             <section className="flex flex-col gap-3">
-              <Quote text={anchor.quote} />
+              <Quote text={anchor.quote} full={!!suggestionHost} />
               <Composer
+                copyedit={offer}
                 label="Add a comment"
                 submit="Post comment"
                 members={members}
@@ -306,7 +413,66 @@ export function Discussions({
               aria-label={"Discussion on " + thread.anchor.quote}
               className="flex flex-col gap-3"
             >
-              <Quote text={thread.anchor.quote} />
+              {thread.suggestion ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary">
+                      <SparklesIcon data-icon="inline-start" />
+                      AI suggestion
+                    </Badge>
+                    {thread.suggestion.decision ? (
+                      <Badge variant="outline">
+                        {thread.suggestion.decision === "approved"
+                          ? "Approved"
+                          : "Dismissed"}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <dl className="flex flex-col gap-2">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Original
+                    </dt>
+                    <dd>
+                      <Quote text={thread.anchor.quote} full />
+                    </dd>
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      Replacement
+                    </dt>
+                    <dd className="whitespace-pre-wrap wrap-anywhere">
+                      {thread.suggestion.replacement}
+                    </dd>
+                  </dl>
+                  {manualRecovery === thread.id ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      The edit could not be applied. Check the document and copy
+                      the replacement above if needed.
+                    </p>
+                  ) : null}
+                  {canEdit &&
+                  !thread.resolved &&
+                  thread.suggestion.decision === null ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        disabled={pending || source}
+                        onClick={() => decide(thread, "approved")}
+                      >
+                        Approve and apply
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() => decide(thread, "dismissed")}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <Quote text={thread.anchor.quote} />
+              )}
               <div className="flex items-center justify-between">
                 <Button
                   size="xs"
@@ -323,7 +489,7 @@ export function Discussions({
                 >
                   Show in document
                 </Button>
-                {canEdit ? (
+                {canEdit && !thread.suggestion ? (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -392,9 +558,14 @@ export function Discussions({
   );
 }
 
-function Quote({ text }: { text: string }) {
+function Quote({ text, full = false }: { text: string; full?: boolean }) {
   return (
-    <blockquote className="line-clamp-4 rounded-md border-l-2 border-primary bg-comment p-3 break-words">
+    <blockquote
+      className={cn(
+        "rounded-md border-l-2 border-primary bg-comment p-3 whitespace-pre-wrap wrap-anywhere",
+        !full && "line-clamp-4",
+      )}
+    >
       {text}
     </blockquote>
   );
@@ -406,7 +577,9 @@ function Composer({
   pending,
   members,
   onPost,
+  copyedit,
 }: {
+  copyedit?: { host: string; request: (keepDraft: boolean) => Promise<void> };
   label: string;
   submit: string;
   pending: boolean;
@@ -427,6 +600,25 @@ function Composer({
       }}
     >
       <FieldGroup className="gap-2">
+        {copyedit ? (
+          <div className="mb-2 flex flex-col items-start gap-2">
+            <p className="text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+              Requesting a copyedit sends only the selected text and copyediting
+              instructions to <strong>{copyedit.host}</strong>. Everyone in this
+              workspace can see the original and the AI suggestion.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => void copyedit.request(!!body || !!mention)}
+            >
+              <SparklesIcon data-icon="inline-start" />
+              Request copyedit
+            </Button>
+          </div>
+        ) : null}
         <Field>
           <FieldLabel htmlFor={id}>{label}</FieldLabel>
           <Textarea
