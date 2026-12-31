@@ -24,7 +24,7 @@ export type CollabPeer = {
 
 const HOST = process.env.NEXT_PUBLIC_COLLAB_HOST?.replace(/^https:\/\//i, "").replace(/\/$/, "");
 // Preserve unacknowledged local changes across in-app navigation in this tab.
-// Never put document data in browser storage or replay it for another account.
+// Only in-memory Yjs updates are replayed. Encrypted Markdown recovery always requires review.
 const interrupted = new Map<string, Uint8Array>();
 
 export function useCollaboration(input: {

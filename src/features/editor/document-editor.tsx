@@ -52,6 +52,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DraftRecovery } from "./draft-recovery";
 import { Discussions } from "@/features/comments/discussions";
 import { ShareDialog } from "@/features/guests/share-dialog";
 import { HistoryDialog } from "@/features/history/history-dialog";
@@ -146,6 +147,7 @@ type FormatCommand =
   | "divider";
 
 type DocumentEditorProps = {
+  recoveryKey: string | null;
   document: {
     id: string;
     title: string;
@@ -198,6 +200,7 @@ const interruptedWrites = new Map<string, DocumentSaves>();
 
 function ReadyEditor({
   document: initialDocument,
+  recoveryKey,
   user,
   collab,
 }: DocumentEditorProps & { collab: ReturnType<typeof useCollaboration> }) {
@@ -860,6 +863,18 @@ function ReadyEditor({
           {/* Eyebrow above the title; save state lives in the top bar. */}
           <div className="mb-[15px] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-editor-muted-foreground">
             <span>Updated {formatRelativeTime(lastActivity)}</span>
+            {editor && canEdit && recoveryKey ? (
+              <DraftRecovery
+                userId={user.id}
+                documentId={initialDocument.id}
+                recoveryKey={recoveryKey}
+                editor={editor}
+                title={title}
+                markdown={draftDirty ? markdownDraft : saves.pending.contentMd}
+                pending={status !== "saved"}
+                offline={collab.status === "offline" || status === "error"}
+              />
+            ) : null}
           </div>
           <input
             value={title}

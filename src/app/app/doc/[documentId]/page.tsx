@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { draftKeyFor } from "@/features/editor/draft-key";
 import { BrowserEditor } from "@/features/editor/browser-editor";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { getDocumentForUser } from "@/lib/documents/server";
@@ -25,6 +26,7 @@ export default async function DocumentPage({ params }: PageProps) {
 
   return (
     <BrowserEditor
+      recoveryKey={draftKeyFor(userId, doc.id, doc.role)}
       user={{ id: userId, name: user.name }}
       document={{
         id: doc.id,
