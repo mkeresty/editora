@@ -8,8 +8,14 @@ const database = process.env.TEST_DATABASE_URL;
 const secret = randomUUID();
 const authUrl = "http://127.0.0.1:3198";
 
-if (!external && (!database || !["127.0.0.1", "localhost", "[::1]"].includes(new URL(database).hostname))) {
-  throw new Error("Set TEST_DATABASE_URL to a migrated local PostgreSQL test database.");
+if (
+  !external &&
+  (!database ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(new URL(database).hostname))
+) {
+  throw new Error(
+    "Set TEST_DATABASE_URL to a migrated local PostgreSQL test database.",
+  );
 }
 
 export default defineConfig({
@@ -21,29 +27,41 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",
   },
-  webServer: external ? undefined : [
-    ...(!hosted ? [{
-      command: "node e2e/auth-service.mjs",
-      url: authUrl + "/health",
-    }] : []),
-    {
-      command: "bun run collab",
-      url: "http://127.0.0.1:1999",
-      env: { PORT: "1999", APP_URL: `http://localhost:${PORT}`, COLLAB_API_SECRET: secret },
-    },
-    {
-      command: `bun run dev --hostname 127.0.0.1 --port ${PORT}`,
-      url: `http://localhost:${PORT}`,
-      timeout: 90_000,
-      env: {
-        DATABASE_URL: database ?? "",
-        NEXT_PUBLIC_COLLAB_HOST: "127.0.0.1:1999",
-        COLLAB_API_SECRET: secret,
-        ...(!hosted ? {
-          NEON_AUTH_BASE_URL: authUrl + "/auth",
-          NEON_AUTH_COOKIE_SECRET: randomUUID(),
-        } : {}),
-      },
-    },
-  ],
+  webServer: external
+    ? undefined
+    : [
+        ...(!hosted
+          ? [
+              {
+                command: "node e2e/auth-service.mjs",
+                url: authUrl + "/health",
+              },
+            ]
+          : []),
+        {
+          command: "bun run collab",
+          url: "http://127.0.0.1:1999",
+          env: {
+            PORT: "1999",
+            APP_URL: `http://localhost:${PORT}`,
+            COLLAB_API_SECRET: secret,
+          },
+        },
+        {
+          command: `bun run dev --hostname 127.0.0.1 --port ${PORT}`,
+          url: `http://localhost:${PORT}`,
+          timeout: 90_000,
+          env: {
+            DATABASE_URL: database ?? "",
+            NEXT_PUBLIC_COLLAB_HOST: "127.0.0.1:1999",
+            COLLAB_API_SECRET: secret,
+            ...(!hosted
+              ? {
+                  NEON_AUTH_BASE_URL: authUrl + "/auth",
+                  NEON_AUTH_COOKIE_SECRET: randomUUID(),
+                }
+              : {}),
+          },
+        },
+      ],
 });

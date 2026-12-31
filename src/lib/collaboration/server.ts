@@ -61,25 +61,34 @@ export async function saveCollabSnapshot(input: RoomWrite) {
       const [actor] = await tx
         .select({ role: workspaceMember.role })
         .from(workspaceMember)
-        .where(and(
-          eq(workspaceMember.workspaceId, row.workspaceId),
-          eq(workspaceMember.userId, input.actorId),
-        )).for("share");
-      if (!actor || !canEdit(actor.role)) return { error: "forbidden" } as const;
+        .where(
+          and(
+            eq(workspaceMember.workspaceId, row.workspaceId),
+            eq(workspaceMember.userId, input.actorId),
+          ),
+        )
+        .for("share");
+      if (!actor || !canEdit(actor.role))
+        return { error: "forbidden" } as const;
     }
 
-    await tx.update(document).set({
-      contentMd: input.contentMd,
-      ydocState: input.ydocState,
-      ...(input.actorId !== null && {
-        updatedBy: input.actorId,
-        updatedAt: new Date(),
-      }),
-    }).where(eq(document.id, input.documentId));
+    await tx
+      .update(document)
+      .set({
+        contentMd: input.contentMd,
+        ydocState: input.ydocState,
+        ...(input.actorId !== null && {
+          updatedBy: input.actorId,
+          updatedAt: new Date(),
+        }),
+      })
+      .where(eq(document.id, input.documentId));
     if (input.actorId && row.contentMd !== input.contentMd) {
       await recordDocumentVersion(tx, {
-        documentId: input.documentId, title: row.title,
-        contentMd: input.contentMd, updatedBy: input.actorId,
+        documentId: input.documentId,
+        title: row.title,
+        contentMd: input.contentMd,
+        updatedBy: input.actorId,
       });
     }
     return { revision: revision(input) };

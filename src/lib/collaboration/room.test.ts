@@ -27,6 +27,8 @@ describe("room persistence", () => {
   });
 
   it("refuses damaged state instead of seeding from stale Markdown", () => {
-    expect(() => loadRoom(new Y.Doc(), { contentMd: "old", ydocState: "bad" })).toThrow();
+    expect(() =>
+      loadRoom(new Y.Doc(), { contentMd: "old", ydocState: "bad" }),
+    ).toThrow();
   });
 });

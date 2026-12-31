@@ -1,9 +1,19 @@
 import { Server, type Document } from "@hocuspocus/server";
 
 import { presenceColor } from "../src/features/collaboration/presence";
-import { COMMENTS_CHANGED, TITLE_CHANGED } from "../src/lib/collaboration/events";
-import { captureRoom, loadRoom, snapshotId } from "../src/lib/collaboration/room";
-import { verifyCollabTicket, type CollabTicketPayload } from "../src/lib/collaboration/ticket";
+import {
+  COMMENTS_CHANGED,
+  TITLE_CHANGED,
+} from "../src/lib/collaboration/events";
+import {
+  captureRoom,
+  loadRoom,
+  snapshotId,
+} from "../src/lib/collaboration/room";
+import {
+  verifyCollabTicket,
+  type CollabTicketPayload,
+} from "../src/lib/collaboration/ticket";
 import type { RoomWrite } from "../src/lib/collaboration/server";
 
 type PendingWrite = RoomWrite & { snapshot: string };
@@ -34,27 +44,36 @@ export function createRoomServer(options: {
   stopOnSignals?: boolean;
 }) {
   const { appUrl, secret } = options;
-  if (!secret || !appUrl) throw new Error("APP_URL and COLLAB_API_SECRET are required");
+  if (!secret || !appUrl)
+    throw new Error("APP_URL and COLLAB_API_SECRET are required");
   const rooms = new WeakMap<Document, Room>();
 
   async function storage(path: string, body?: RoomWrite) {
     const response = await fetch(new URL(path, appUrl), {
       method: body ? "POST" : "GET",
-      headers: { "content-type": "application/json", "x-collab-secret": secret },
+      headers: {
+        "content-type": "application/json",
+        "x-collab-secret": secret,
+      },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15_000),
       redirect: "error",
     });
     if (!response.ok) throw new StorageError(response.status);
     const result = await response.json();
-    if (typeof result?.revision !== "string") throw new Error("Missing room revision");
+    if (typeof result?.revision !== "string")
+      throw new Error("Missing room revision");
     return result;
   }
 
   async function commit(write: PendingWrite) {
     const { documentId, revision, contentMd, ydocState, actorId } = write;
     const result = await storage("/api/collab/save", {
-      documentId, revision, contentMd, ydocState, actorId,
+      documentId,
+      revision,
+      contentMd,
+      ydocState,
+      actorId,
     });
     return result.revision as string;
   }
@@ -69,7 +88,8 @@ export function createRoomServer(options: {
 
     async onAuthenticate({ token, documentName, connectionConfig }) {
       const payload = token ? await verifyCollabTicket(token, secret) : null;
-      if (!payload || payload.doc !== documentName) throw new Error("unauthorized");
+      if (!payload || payload.doc !== documentName)
+        throw new Error("unauthorized");
       connectionConfig.readOnly = !payload.canWrite;
       return payload;
     },
@@ -79,28 +99,43 @@ export function createRoomServer(options: {
       for (const [id, state] of states) {
         // The decoder also creates an empty scratch awareness state. Ignore
         // that entry and disallow changes to another connection's presence.
-        if (!state?.user || (document.awareness.getStates().has(id) && !document.getClients(connection).has(id))) {
+        if (
+          !state?.user ||
+          (document.awareness.getStates().has(id) &&
+            !document.getClients(connection).has(id))
+        ) {
           states.delete(id);
           continue;
         }
-        state.user = { id: context.uid, name: context.name, color: presenceColor(context.uid) };
+        state.user = {
+          id: context.uid,
+          name: context.name,
+          color: presenceColor(context.uid),
+        };
       }
     },
 
     async onLoadDocument({ document, documentName }) {
       // Hocuspocus serializes cold loads per room. Never let an unavailable
       // backend masquerade as an empty document or expose an uncommitted seed.
-      const state = await storage(`/api/collab/document?documentId=${encodeURIComponent(documentName)}`);
-      if (typeof state.contentMd !== "string" ||
-          (state.ydocState !== null && typeof state.ydocState !== "string")) {
+      const state = await storage(
+        `/api/collab/document?documentId=${encodeURIComponent(documentName)}`,
+      );
+      if (
+        typeof state.contentMd !== "string" ||
+        (state.ydocState !== null && typeof state.ydocState !== "string")
+      ) {
         throw new Error("Invalid room state");
       }
       loadRoom(document, state);
       let revision = state.revision;
       if (state.ydocState === null) {
         revision = await commit({
-          ...captureRoom(document), contentMd: state.contentMd,
-          documentId: documentName, revision, actorId: null,
+          ...captureRoom(document),
+          contentMd: state.contentMd,
+          documentId: documentName,
+          revision,
+          actorId: null,
         });
       }
       rooms.set(document, { revision, durable: snapshotId(document) });
@@ -114,7 +149,10 @@ export function createRoomServer(options: {
     async onStateless({ connection, document, payload }) {
       // Clients can invalidate a view after a successful Server Action.
       // Never relay arbitrary JSON, especially storage acknowledgements.
-      if (!connection.readOnly && (payload === TITLE_CHANGED || payload === COMMENTS_CHANGED)) {
+      if (
+        !connection.readOnly &&
+        (payload === TITLE_CHANGED || payload === COMMENTS_CHANGED)
+      ) {
         document.broadcastStateless(payload, (peer) => peer !== connection);
       }
     },
@@ -125,7 +163,8 @@ export function createRoomServer(options: {
     },
 
     async beforeUnloadDocument({ document }) {
-      if (rooms.get(document)?.retry) throw new Error("Room persistence pending");
+      if (rooms.get(document)?.retry)
+        throw new Error("Room persistence pending");
     },
 
     async onStoreDocument(payload) {
@@ -141,8 +180,10 @@ export function createRoomServer(options: {
           if (!room.pending) {
             if (room.durable === snapshotId(document)) break;
             room.pending = {
-              ...captureRoom(document), documentId: documentName,
-              revision: room.revision, actorId: room.lastWriter,
+              ...captureRoom(document),
+              documentId: documentName,
+              revision: room.revision,
+              actorId: room.lastWriter,
             };
           }
           room.revision = await commit(room.pending);
@@ -152,7 +193,10 @@ export function createRoomServer(options: {
         }
       } catch (error) {
         document.broadcastStateless(JSON.stringify({ type: "save-error" }));
-        if (error instanceof StorageError && [403, 404, 409].includes(error.status)) {
+        if (
+          error instanceof StorageError &&
+          [403, 404, 409].includes(error.status)
+        ) {
           // Deleted documents and superseded rooms cannot win a later retry.
           instance.closeConnections(documentName);
           return;

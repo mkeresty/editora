@@ -20,7 +20,10 @@ const textDecoder = new TextDecoder();
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
 }
 
 function fromBase64Url(value: string): Uint8Array {
@@ -42,7 +45,11 @@ async function sign(secret: string, data: string): Promise<Uint8Array> {
     false,
     ["sign"],
   );
-  const signature = await crypto.subtle.sign("HMAC", key, textEncoder.encode(data));
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    textEncoder.encode(data),
+  );
   return new Uint8Array(signature);
 }
 
@@ -69,7 +76,8 @@ export async function createCollabTicket(input: {
     uid: input.uid,
     name: input.name,
     canWrite: input.canWrite,
-    exp: Math.floor(Date.now() / 1000) + (input.ttlSeconds ?? TICKET_TTL_SECONDS),
+    exp:
+      Math.floor(Date.now() / 1000) + (input.ttlSeconds ?? TICKET_TTL_SECONDS),
   };
   const body = toBase64Url(textEncoder.encode(JSON.stringify(payload)));
   const signature = toBase64Url(await sign(input.secret, body));
@@ -101,9 +109,15 @@ export async function verifyCollabTicket(
     ) as CollabTicketPayload;
     if (typeof payload.exp !== "number") return null;
     if (payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (typeof payload.doc !== "string" || !payload.doc ||
-        typeof payload.uid !== "string" || !payload.uid ||
-        typeof payload.name !== "string" || typeof payload.canWrite !== "boolean") return null;
+    if (
+      typeof payload.doc !== "string" ||
+      !payload.doc ||
+      typeof payload.uid !== "string" ||
+      !payload.uid ||
+      typeof payload.name !== "string" ||
+      typeof payload.canWrite !== "boolean"
+    )
+      return null;
     return payload;
   } catch {
     return null;

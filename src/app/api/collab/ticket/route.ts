@@ -48,5 +48,8 @@ export async function POST(request: Request) {
     secret,
     ttlSeconds: TICKET_TTL_SECONDS,
   });
-  return Response.json({ ticket }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(
+    { ticket },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

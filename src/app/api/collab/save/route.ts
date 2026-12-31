@@ -8,11 +8,16 @@ import { isUuid } from "@/lib/workspaces/access";
 function isRoomWrite(value: unknown): value is RoomWrite {
   if (!value || typeof value !== "object") return false;
   const body = value as Partial<RoomWrite>;
-  return isUuid(body.documentId)
-    && typeof body.revision === "string" && /^[0-9a-f]{64}$/.test(body.revision)
-    && typeof body.contentMd === "string"
-    && typeof body.ydocState === "string" && body.ydocState.length > 0
-    && (body.actorId === null || (typeof body.actorId === "string" && body.actorId.length > 0));
+  return (
+    isUuid(body.documentId) &&
+    typeof body.revision === "string" &&
+    /^[0-9a-f]{64}$/.test(body.revision) &&
+    typeof body.contentMd === "string" &&
+    typeof body.ydocState === "string" &&
+    body.ydocState.length > 0 &&
+    (body.actorId === null ||
+      (typeof body.actorId === "string" && body.actorId.length > 0))
+  );
 }
 
 export async function POST(request: Request) {
@@ -26,7 +31,9 @@ export async function POST(request: Request) {
   }
   const result = await saveCollabSnapshot(body);
   if (result.error) {
-    const status = { conflict: 409, forbidden: 403, not_found: 404 }[result.error];
+    const status = { conflict: 409, forbidden: 403, not_found: 404 }[
+      result.error
+    ];
     return Response.json({ error: result.error }, { status });
   }
   return Response.json({ revision: result.revision });

@@ -52,6 +52,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Discussions } from "@/features/comments/discussions";
 import { HistoryDialog } from "@/features/history/history-dialog";
 import { saveDocumentAction } from "@/features/documents/actions";
 import { useFocusMode } from "@/features/workspace/ui-state";
@@ -227,9 +228,12 @@ function ReadyEditor({
         router.refresh();
       }, 300);
     }
+    function resync() { receive({ payload: TITLE_CHANGED }); }
+    provider.on("synced", resync);
     provider.on("stateless", receive);
     return () => {
       clearTimeout(refresh);
+      provider.off("synced", resync);
       provider.off("stateless", receive);
     };
   }, [collab.provider, router]);
@@ -758,6 +762,10 @@ function ReadyEditor({
           >
             <DownloadIcon />
           </Button>
+          {editor ? (
+            <Discussions documentId={initialDocument.id} editor={editor}
+              provider={collab.provider} canEdit={canEdit} source={isSourceMode} />
+          ) : null}
           <HistoryDialog
             documentId={initialDocument.id}
             canEdit={canEdit}

@@ -43,7 +43,10 @@ export function snapshotId(doc: Y.Doc) {
 }
 
 export function captureRoom(doc: Y.Doc) {
-  const root = yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment("default"), schema);
+  const root = yXmlFragmentToProseMirrorRootNode(
+    doc.getXmlFragment("default"),
+    schema,
+  );
   return {
     contentMd: markdown.serialize(root.toJSON()),
     ydocState: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),

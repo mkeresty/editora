@@ -1,4 +1,7 @@
-import { getDocumentRoomState, hasCollabSecret } from "@/lib/collaboration/server";
+import {
+  getDocumentRoomState,
+  hasCollabSecret,
+} from "@/lib/collaboration/server";
 import { isUuid } from "@/lib/workspaces/access";
 
 export async function GET(request: Request) {
