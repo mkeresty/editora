@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { document, folder, user, workspaceMember } from "@/db/schema";
@@ -15,6 +15,7 @@ export type DocumentSummary = {
 export type FolderSummary = {
   id: string;
   name: string;
+  connected?: boolean;
 };
 
 /** Throws when the user is not a member of the document's workspace. */
@@ -44,7 +45,7 @@ export async function listWorkspaceTree(userId: string, workspaceId: string) {
   await requireMembership(userId, workspaceId);
 
   const folders = (await db
-    .select({ id: folder.id, name: folder.name })
+    .select({ id: folder.id, name: folder.name, connected: sql<boolean>`${folder.githubDirectory} is not null` })
     .from(folder)
     .where(eq(folder.workspaceId, workspaceId))
     .orderBy(asc(folder.position), asc(folder.createdAt))) satisfies FolderSummary[];
@@ -303,7 +304,7 @@ export async function deleteFolderForUser(userId: string, folderId: string) {
   await withWriteAccess(userId, { kind: "folder", id: folderId }, async (tx, workspaceId) => {
     const [deleted] = await tx
       .delete(folder)
-      .where(and(eq(folder.id, folderId), eq(folder.workspaceId, workspaceId)))
+      .where(and(eq(folder.id, folderId), eq(folder.workspaceId, workspaceId), isNull(folder.githubDirectory)))
       .returning({ id: folder.id });
     if (!deleted) throw new Error("Folder not found");
   });

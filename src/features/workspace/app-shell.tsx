@@ -150,6 +150,7 @@ export function AppShell({
         </SidebarHeader>
         <SidebarContent>
           <DocumentTree
+            githubEnabled={githubEnabled}
             workspaceId={activeWorkspace.id}
             writable={writable}
             folders={folders}

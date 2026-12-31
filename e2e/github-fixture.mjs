@@ -23,6 +23,14 @@ let head = "a".repeat(40);
 let blob = "b".repeat(40);
 let content = "# Original";
 const tree = "c".repeat(40);
+const docsTree = "4".repeat(40);
+const docs = ["intro.md", "setup.markdown", "attachment.txt"].map(
+  (name, i) => ({
+    path: name,
+    sha: String(i + 5).repeat(40),
+    text: "# Guide " + (i + 1),
+  }),
+);
 const folder = "1".repeat(40);
 const createdBlob = "2".repeat(40);
 let createdContent;
@@ -83,6 +91,7 @@ globalThis.fetch = async function (input, options) {
           sha: tree,
           truncated: false,
           tree: [
+            { type: "tree", path: "docs", mode: "040000", sha: docsTree },
             ...(createdContent
               ? [{ type: "tree", path: "notes", mode: "040000", sha: folder }]
               : []),
@@ -94,6 +103,18 @@ globalThis.fetch = async function (input, options) {
               size: Buffer.byteLength(content),
             },
           ],
+        });
+      case "/repos/" + repo + "/git/trees/" + docsTree:
+        return Response.json({
+          sha: docsTree,
+          truncated: false,
+          tree: docs.map(({ path, sha, text }) => ({
+            path,
+            sha,
+            type: "blob",
+            mode: "100644",
+            size: Buffer.byteLength(text),
+          })),
         });
       case "/repos/" + repo + "/git/trees/" + folder:
         if (!createdContent) return reject();
@@ -126,6 +147,16 @@ globalThis.fetch = async function (input, options) {
           content: Buffer.from(content).toString("base64"),
         });
     }
+    const doc = docs.find(
+      (entry) => url.pathname === "/repos/" + repo + "/git/blobs/" + entry.sha,
+    );
+    if (doc)
+      return Response.json({
+        sha: doc.sha,
+        size: Buffer.byteLength(doc.text),
+        encoding: "base64",
+        content: Buffer.from(doc.text).toString("base64"),
+      });
     return reject();
   }
   if (

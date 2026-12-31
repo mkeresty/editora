@@ -135,6 +135,69 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("GitHub directories", () => {
     expect(await listGithubDirectories(f.owner, second)).toEqual([another]);
   });
 
+  it("rolls back mixed revisions, blocks folder deletion and preserves linked drafts on repeat selection", async () => {
+    const { connectGithubDirectory, disconnectGithubDirectory } =
+      await import("./directories");
+    const { importDirectoryFiles, linkedDirectoryNotes } =
+      await import("./source");
+    const link = await connectGithubDirectory(
+      f.owner,
+      f.workspaceId,
+      "Scope",
+      target(),
+    );
+    const file = (name: string) => ({
+      ...link,
+      path: link.directory + "/" + name + ".md",
+      title: name,
+      contentMd: "Saved " + name,
+      commitSha: "1".repeat(40),
+      blobSha: "2".repeat(40),
+    });
+    const batch = [file("a"), file("z")];
+    const add = (userId = f.owner, files = batch) =>
+      importDirectoryFiles(
+        userId,
+        f.workspaceId,
+        link,
+        batch[0].commitSha,
+        files,
+      );
+    const links = () =>
+      linkedDirectoryNotes(
+        f.owner,
+        f.workspaceId,
+        link,
+        batch.map((note) => note.path),
+      );
+    await expect(
+      f.docs.deleteFolderForUser(f.editor, link.id),
+    ).rejects.toThrow();
+    await expect(add(f.editor)).rejects.toThrow();
+    for (const change of [
+      { commitSha: "a".repeat(40) },
+      { repositoryId: "49" },
+      { path: link.directory + "-other/outside.md" },
+    ]) {
+      await expect(
+        add(f.owner, [batch[0], { ...batch[1], ...change }]),
+      ).rejects.toThrow();
+      expect(await links()).toHaveLength(0);
+    }
+    const first = await add();
+    expect(await links()).toHaveLength(2);
+    const again = await add(
+      f.owner,
+      batch.map((note) => ({ ...note, contentMd: "Incoming" })),
+    );
+    expect(again).toEqual(first);
+    const kept = await f.docs.getDocumentForUser(f.owner, first[0].documentId);
+    expect(kept?.contentMd).toBe("Saved a");
+    await disconnectGithubDirectory(f.owner, f.workspaceId, link.id);
+    await expect(add()).rejects.toThrow();
+    expect(await links()).toHaveLength(2);
+  });
+
   it("disconnects the mapping but keeps imported notes in their collection", async () => {
     const {
       connectGithubDirectory,

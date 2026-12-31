@@ -34,11 +34,15 @@ type Note = { id: string; title: string };
 export function GithubImportForm({
   workspaceId,
   notes,
+  initial,
+  newFile = false,
 }: {
   workspaceId: string;
   notes?: Note[];
+  newFile?: boolean;
+  initial?: { repository: string; branch: string; path: string };
 }) {
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(newFile);
   const [documentId, setDocumentId] = useState("");
   const [preview, prepare, preparing] = useActionState(
     prepareGithubFileAction.bind(null, workspaceId),
@@ -57,11 +61,13 @@ export function GithubImportForm({
     titles.set(title, (titles.get(title) ?? 0) + 1);
   }
   const [edited, setEdited] = useState(false);
-  const [fields, setFields] = useState({
-    repository: "",
-    branch: "",
-    path: "",
-  });
+  const [fields, setFields] = useState(
+    initial ?? {
+      repository: "",
+      branch: "",
+      path: "",
+    },
+  );
   function field(name: keyof typeof fields) {
     return {
       id: name,

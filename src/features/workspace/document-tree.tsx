@@ -2,6 +2,7 @@
 
 import {
   FolderPlusIcon,
+  GitBranchIcon,
   CopyIcon,
   FolderIcon,
   MoreHorizontalIcon,
@@ -77,7 +78,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type TreeFolder = { id: string; name: string };
+export type TreeFolder = { id: string; name: string; connected?: boolean };
 export type TreeDocument = {
   id: string;
   title: string;
@@ -148,6 +149,7 @@ const SUB_ACTION = [
 ].join(" ");
 
 export function DocumentTree({
+  githubEnabled,
   workspaceId,
   writable,
   folders,
@@ -155,6 +157,7 @@ export function DocumentTree({
   onHome,
 }: {
   workspaceId: string;
+  githubEnabled: boolean;
   writable: boolean;
   onHome: () => void;
   folders: TreeFolder[];
@@ -229,6 +232,7 @@ export function DocumentTree({
         {folders.map((folder, index) => (
           <FolderNode
             key={folder.id}
+            githubHref={githubEnabled && folder.connected ? `/app/github?workspaceId=${workspaceId}&folderId=${folder.id}` : undefined}
             folder={folder}
             folders={folders}
             onHome={onHome}
@@ -333,6 +337,7 @@ export function DocumentTree({
 }
 
 function FolderNode({
+  githubHref,
   folder,
   folders,
   onHome,
@@ -343,6 +348,7 @@ function FolderNode({
   onRename,
   onDelete,
 }: {
+  githubHref?: string;
   folder: TreeFolder;
   folders: TreeFolder[];
   onHome: () => void;
@@ -373,7 +379,7 @@ function FolderNode({
           }
           className={NAV_ROW}
         >
-          <CollectionGlyph index={index} />
+          {folder.connected ? <GitBranchIcon aria-label="GitHub collection" /> : <CollectionGlyph index={index} />}
           <span className="truncate">{folder.name}</span>
         </CollapsibleTrigger>
         {onNewDocument ? (
@@ -391,14 +397,22 @@ function FolderNode({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="right" className="w-40">
                 <DropdownMenuGroup>
+                  {githubHref && (
+                    <DropdownMenuItem render={<a href={githubHref} />}>
+                      <GitBranchIcon />
+                      Browse GitHub
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={onRename}>
                     <PencilIcon />
                     Rename
                   </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                    <Trash2Icon />
-                    Delete collection
-                  </DropdownMenuItem>
+                  {!folder.connected && (
+                    <DropdownMenuItem variant="destructive" onClick={onDelete}>
+                      <Trash2Icon />
+                      Delete collection
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>

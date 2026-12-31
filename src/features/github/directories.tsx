@@ -48,6 +48,7 @@ export function GithubDirectories({
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<DirectoryState>(null);
   const [pending, start] = useTransition();
+  const [newFile, setNewFile] = useState(false);
   const [initial, setInitial] = useState<Destination>();
   const [comparison, setComparison] = useState(0);
   const singleFile = useRef<HTMLElement>(null);
@@ -56,6 +57,18 @@ export function GithubDirectories({
     result && "connection" in result && result.connection.id === current?.id
       ? result
       : null;
+
+  function chooseFile(connection: GithubDirectory, path?: string) {
+    setComparison((n) => n + 1);
+    setNewFile(path === undefined);
+    setInitial({
+      repository: connection.repository,
+      branch: connection.branch,
+      path: path ?? (connection.directory ? connection.directory + "/" : ""),
+    });
+    singleFile.current?.focus();
+    singleFile.current?.scrollIntoView({ block: "start" });
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,6 +80,7 @@ export function GithubDirectories({
         const next = await githubDirectoryAction(workspaceId, null, data);
         setResult(next);
         if (next && "connection" in next) {
+          if (current?.id !== next.connection.id) setInitial(undefined);
           setFolderId(next.connection.id);
           setConnecting(false);
         }
@@ -204,6 +218,16 @@ export function GithubDirectories({
                   {listing ? "Refresh files" : "Browse files"}
                 </Button>
               </form>
+              {!!notes?.length && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => chooseFile(current)}
+                >
+                  Publish to folder
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -241,16 +265,7 @@ export function GithubDirectories({
                   listing={listing}
                   pending={pending}
                   submit={submit}
-                  compare={(path) => {
-                    setComparison((n) => n + 1);
-                    setInitial({
-                      repository: current.repository,
-                      branch: current.branch,
-                      path,
-                    });
-                    singleFile.current?.focus();
-                    singleFile.current?.scrollIntoView({ block: "start" });
-                  }}
+                  compare={(path) => chooseFile(current, path)}
                 />
               )
             )}
@@ -284,6 +299,7 @@ export function GithubDirectories({
           workspaceId={workspaceId}
           notes={notes}
           initial={initial}
+          newFile={Boolean(initial) && newFile}
         />
       </section>
     </>

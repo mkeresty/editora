@@ -1,12 +1,13 @@
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { lookupDigest } from "@/db/encryption";
-import { document, githubSource, workspaceMember } from "@/db/schema";
+import { document, folder, githubSource, workspaceMember } from "@/db/schema";
 import { recordDocumentVersion } from "@/lib/history/record";
 import { isUuid } from "@/lib/workspaces/access";
 
 import { checkBranch, commitReviewedDraft, openReview } from "./publish";
+import { parseGithubDirectory, type GithubDirectory } from "./directories";
 import { GitHubImportError } from "./import";
 
 type ImportedFile = {
@@ -87,6 +88,45 @@ function sourceIdentity(workspaceId: string, file: Destination) {
   ]);
 }
 
+export async function linkedDirectoryNotes(
+  userId: string,
+  workspaceId: string,
+  connection: GithubDirectory,
+  files: string[],
+) {
+  if (!files.length) return [];
+  const identities = new Map(
+    files.map((path) => [
+      sourceIdentity(workspaceId, { ...connection, path }),
+      path,
+    ]),
+  );
+  const digests = Array.from(identities.keys(), (identity) =>
+    lookupDigest("github_source.identity", identity),
+  );
+  const rows = await db
+    .select({
+      documentId: githubSource.documentId,
+      identity: githubSource.identity,
+    })
+    .from(githubSource)
+    .innerJoin(document, eq(githubSource.documentId, document.id))
+    .innerJoin(
+      workspaceMember,
+      eq(workspaceMember.workspaceId, document.workspaceId),
+    )
+    .where(
+      and(
+        owner(userId, workspaceId),
+        inArray(githubSource.identityLookup, digests),
+      ),
+    );
+  return rows.flatMap((row) => {
+    const path = identities.get(row.identity);
+    return path ? [{ documentId: row.documentId, path }] : [];
+  });
+}
+
 // Import and first publication can compete for the same file, even before
 // a mapping exists to lock. Always lock membership before the destination.
 async function lockDestination(
@@ -115,66 +155,145 @@ export async function importRepositoryFile(
   file: ImportedFile,
 ) {
   if (!isUuid(workspaceId)) return null;
-  return db.transaction(async (tx) => {
-    const target = await lockDestination(tx, userId, workspaceId, file);
-    if (!target) return null;
-    const { identity, digest } = target;
-    const [existing] = await tx
-      .select({
-        documentId: document.id,
-        identity: githubSource.identity,
-        title: document.title,
-        blobSha: githubSource.blobSha,
-        local: document.contentMd,
-      })
-      .from(githubSource)
-      .innerJoin(document, eq(document.id, githubSource.documentId))
-      .where(
-        and(
-          eq(githubSource.identityLookup, digest),
-          eq(document.workspaceId, workspaceId),
-        ),
-      )
-      .for("share");
-    if (existing) {
-      if (existing.identity !== identity)
-        throw new Error("Source identity mismatch");
-      return {
-        created: false as const,
-        documentId: existing.documentId,
-        title: existing.title,
-        upstreamChanged: existing.blobSha !== file.blobSha,
-        local: existing.local,
-      };
-    }
-    const [created] = await tx
-      .insert(document)
-      .values({
-        workspaceId,
-        title: file.title,
-        contentMd: file.contentMd,
-        createdBy: userId,
-        updatedBy: userId,
-      })
-      .returning({ id: document.id });
-    await recordDocumentVersion(
-      tx,
-      {
-        documentId: created.id,
-        title: file.title,
-        contentMd: file.contentMd,
-        updatedBy: userId,
-      },
-      true,
-    );
-    await tx.insert(githubSource).values({
+  return db.transaction((tx) => importFile(tx, userId, workspaceId, file));
+}
+
+async function importFile(
+  tx: Transaction,
+  userId: string,
+  workspaceId: string,
+  file: ImportedFile,
+  folderId?: string,
+) {
+  const target = await lockDestination(tx, userId, workspaceId, file);
+  if (!target) return null;
+  const { identity, digest } = target;
+  const [existing] = await tx
+    .select({
+      documentId: document.id,
+      identity: githubSource.identity,
+      title: document.title,
+      blobSha: githubSource.blobSha,
+      local: document.contentMd,
+    })
+    .from(githubSource)
+    .innerJoin(document, eq(document.id, githubSource.documentId))
+    .where(
+      and(
+        eq(githubSource.identityLookup, digest),
+        eq(document.workspaceId, workspaceId),
+      ),
+    )
+    .for("share");
+  if (existing) {
+    if (existing.identity !== identity)
+      throw new Error("Source identity mismatch");
+    return {
+      created: false as const,
+      documentId: existing.documentId,
+      title: existing.title,
+      upstreamChanged: existing.blobSha !== file.blobSha,
+      local: existing.local,
+    };
+  }
+  const [created] = await tx
+    .insert(document)
+    .values({
+      workspaceId,
+      title: file.title,
+      folderId,
+      contentMd: file.contentMd,
+      createdBy: userId,
+      updatedBy: userId,
+    })
+    .returning({ id: document.id });
+  await recordDocumentVersion(
+    tx,
+    {
       documentId: created.id,
-      identity,
-      repository: file.repository,
-      commitSha: file.commitSha,
-      blobSha: file.blobSha,
-    });
-    return { created: true as const, documentId: created.id };
+      title: file.title,
+      contentMd: file.contentMd,
+      updatedBy: userId,
+    },
+    true,
+  );
+  await tx.insert(githubSource).values({
+    documentId: created.id,
+    identity,
+    repository: file.repository,
+    commitSha: file.commitSha,
+    blobSha: file.blobSha,
+  });
+  return { created: true as const, documentId: created.id };
+}
+
+// Fetch and validate the entire selection before starting a transaction. Recheck
+// the stored connection and role under lock, then apply a stable lock order.
+// Existing notes keep their edits and location even on overlapping imports.
+export async function importDirectoryFiles(
+  userId: string,
+  workspaceId: string,
+  connection: GithubDirectory,
+  commitSha: string,
+  files: ImportedFile[],
+) {
+  if (
+    !isUuid(workspaceId) ||
+    !isUuid(connection.id) ||
+    files.length < 1 ||
+    files.length > 10 ||
+    new Set(files.map((f) => f.path)).size !== files.length
+  )
+    throw new GitHubImportError("Select between one and ten different files.");
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: folder.id,
+        name: folder.name,
+        githubDirectory: folder.githubDirectory,
+      })
+      .from(folder)
+      .innerJoin(
+        workspaceMember,
+        eq(workspaceMember.workspaceId, folder.workspaceId),
+      )
+      .where(and(owner(userId, workspaceId), eq(folder.id, connection.id)))
+      .for("share");
+    const current = row && parseGithubDirectory(workspaceId, row);
+    if (!current)
+      throw new GitHubImportError("This folder is no longer connected.");
+    const prefix = current.directory ? current.directory + "/" : "";
+    const imported = [];
+    for (const file of [...files].sort((a, b) =>
+      a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    )) {
+      if (
+        file.repositoryId !== current.repositoryId ||
+        file.repository !== current.repository ||
+        file.branch !== current.branch ||
+        file.commitSha !== commitSha ||
+        !file.path.startsWith(prefix) ||
+        file.path
+          .split("/")
+          .some((part) => !part || part === "." || part === "..")
+      )
+        throw new GitHubImportError(
+          "The folder or branch changed. Refresh the file list.",
+        );
+      const result = await importFile(
+        tx,
+        userId,
+        workspaceId,
+        file,
+        current.id,
+      );
+      if (!result)
+        throw new GitHubImportError(
+          "Workspace access changed. Reload and try again.",
+        );
+      imported.push({ path: file.path, documentId: result.documentId });
+    }
+    return imported;
   });
 }
 

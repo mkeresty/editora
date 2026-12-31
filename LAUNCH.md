@@ -93,6 +93,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | GIT-1A Live GitHub check | P1 | Production sandbox | GIT-1, OPS-2 | Install a read-only GitHub App on a sandbox repo. Verify consent, private file import, revocation and correct upstream comparison with no outbound write. |
 | GIT-2 Publishing | P1 | Production sandbox | GIT-1A, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
 | GIT-3 New destinations | P1 | Local browser passed | GIT-2 | Owners can choose an unlinked note and new Markdown path on an existing branch, preview saved content and approve a first commit. Reject occupied paths and stale approvals. Enforce one link per note and one note per workspace destination. |
+| GIT-4 Directory connections | P1 | Local browser passed | GIT-3, WS-1, ENC-1 | Connect multiple repository directories per workspace. List eligible paths, import a consistent selection into a collection, reopen linked notes and compare edits. Keep imported notes on disconnect. Restrict connections to owners. |
 | AI-1 Shared suggestions | P1 | Verified locally | HIST-2, MP-1, TALK-1, ENC-1 | Separate the assistant from the requester, share proposals, limit input to the selection and apply only explicitly approved text. |
 | AI-1A Provider | P1 | Verified with fixtures | ENC-3 | Require an operator-configured HTTPS adapter. Constrain payload, output size, task, time and redirects. No default provider or document upload. |
 | AI-1B Review | P1 | Verified locally | TALK-1, ENC-1 | Persist encrypted proposals, serialize decisions, attribute the reviewer, disallow generic resolution and deny unauthorized access. |
@@ -133,6 +134,8 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 4. Restrict GitHub and copyediting to approved workspaces. Use separate reader and publisher authorizations and test revocation. Guest invitations grant access to a single saved document.
 
 ## Progress and blockers
+
+- 2026-12-30 — GIT-4 adds migration 0010 for encrypted directory connections. Applied and replayed locally. Tested two Markdown files, preserved edits, a sidebar return to the connected folder, comparison and disconnect with a simulated provider in Chromium. Database tests verify that mixed revisions roll back the batch and concurrent connects do not create duplicate collections. GitHub remains sandbox-only. No automatic sync or additional installation permissions are enabled.
 
 - 2026-12-30 — GIT-3 passed the built app in Chromium with simulated GitHub responses. Verified an occupied path is refused, edits invalidate the preview, an approved nested file links back to the existing note, and a second comparison matches. All 566 automated tests passed, including simultaneous publication to one path and competing destinations for one note. No additional live GitHub commit was made. The pilot remains restricted to the approved workspace and sandbox repository.
 

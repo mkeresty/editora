@@ -192,7 +192,21 @@ test("publish a saved note in a new folder and compare the resulting link", asyn
   await page.getByRole("menuitem", { name: "GitHub", exact: true }).click();
   await page.getByRole("button", { name: "Connect GitHub" }).click();
   await page.getByRole("button", { name: "Connect publisher" }).click();
-  await page.getByRole("button", { name: "Publish new file" }).click();
+  await page
+    .getByRole("button", { name: "Connect folder", exact: true })
+    .click();
+  await page.getByLabel("Collection name").fill("Existing documents");
+  await page.getByLabel("GitHub repository").fill("fixtures/handbook");
+  await page.getByLabel("Directory path").fill("docs");
+  await page.getByRole("button", { name: "Connect and browse" }).click();
+  await page.getByRole("button", { name: "Publish to folder" }).click();
+  await expect(page.getByLabel("Repository", { exact: true })).toHaveValue(
+    "fixtures/handbook",
+  );
+  await expect(page.getByLabel("Branch", { exact: true })).toHaveValue("main");
+  await expect(page.getByLabel("Markdown file", { exact: true })).toHaveValue(
+    "docs/",
+  );
   await page.getByLabel("Workspace note").selectOption(doc.split("/").at(-1)!);
   const path = page.getByLabel("Markdown file", { exact: true });
   await page
@@ -226,4 +240,60 @@ test("publish a saved note in a new folder and compare the resulting link", asyn
   await expect(
     page.locator('a[href="' + new URL(doc).pathname + '"]'),
   ).toHaveCount(1);
+});
+
+test("a GitHub collection imports two files, reopens from the sidebar and keeps edits after disconnect", async ({
+  page,
+}) => {
+  await githubFixture(page);
+  await signUp(page, "Folder Owner");
+  await page.getByRole("link", { name: "Import from GitHub" }).click();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await page
+    .getByRole("button", { name: "Connect folder", exact: true })
+    .click();
+  await page.getByLabel("Collection name").fill("Handbook");
+  await page.getByLabel("GitHub repository").fill("fixtures/handbook");
+  await page.getByLabel("Directory path").fill("docs");
+  await page.getByRole("button", { name: "Connect and browse" }).click();
+  await page.getByRole("checkbox", { name: "docs/intro.md" }).check();
+  await page.getByRole("checkbox", { name: "docs/setup.markdown" }).check();
+  await expect(page.getByText(/attachment.txt|guide\.md/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Add selected notes" }).click();
+  const intro = page.getByRole("link", { name: "docs/intro.md" });
+  const setup = page.getByRole("link", { name: "docs/setup.markdown" });
+  await expect(setup).toBeVisible();
+  const setupHref = await setup.getAttribute("href");
+  await intro.click();
+  const editor = page.locator(".tiptap-prose");
+  await expect(editor).toHaveText("Guide 1");
+  await expect(editor).toBeEditable();
+  const introUrl = page.url();
+  await editor.fill("Keep this local draft");
+  await expect(page.getByText(/Saved \d/)).toBeVisible();
+  await page.getByRole("button", { name: "Actions for Handbook" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Delete collection" }),
+  ).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Browse GitHub" }).click();
+  await page.getByRole("button", { name: "Browse files" }).click();
+  await expect(setup).toHaveAttribute("href", setupHref!);
+  await expect(intro).toHaveAttribute("href", new URL(introUrl).pathname);
+  await page.getByRole("button", { name: "Compare docs/intro.md" }).click();
+  await expect(page.getByLabel("Markdown file", { exact: true })).toHaveValue(
+    "docs/intro.md",
+  );
+  await page.getByRole("button", { name: "Import or compare" }).click();
+  await expect(
+    page.getByText("+ # Keep this local draft", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Disconnect folder", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Confirm disconnect" }).click();
+  await expect(page.getByText(/Folder disconnected/)).toBeVisible();
+  await page.goto(introUrl);
+  await expect(editor).toHaveText("Keep this local draft");
+  await page.goto(setupHref!);
+  await expect(editor).toHaveText("Guide 2");
 });
