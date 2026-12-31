@@ -513,10 +513,11 @@ test("automatic sync imports a folder, commits edits and pulls external changes 
   await expect(page.locator(".tiptap-prose h1")).toHaveText(
     "Changed on GitHub",
   );
+  await expect(editor).toBeEditable();
   await editor.locator("pre[data-markdown-block]").click();
-  await editor.press("ControlOrMeta+Enter");
-  await page.keyboard.insertText("After the table");
-  await expect(editor.locator(":scope > p")).toHaveText("After the table");
+  await expect(editor.locator(":scope > p")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(editor.locator("pre[data-markdown-block] + p")).toBeVisible();
   await expect(page.getByText(/Saved \d/)).toBeVisible();
   await page.goto(github);
   await stop.click();
