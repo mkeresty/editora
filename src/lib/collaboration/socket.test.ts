@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { createRoomServer } from "../../../server/rooms";
 import { COPYEDIT_STATE, CANCEL_COPYEDIT, COPYEDIT_SYNC } from "./copyedit";
 import { TITLE_CHANGED } from "./events";
-import { captureRoom } from "./room";
+import { buildGithubSnapshot, captureRoom } from "./room";
 import { createCollabTicket } from "./ticket";
 
 const secret = "isolated-test-service-secret";
@@ -66,6 +66,71 @@ afterEach(async () => {
 });
 
 describe("Hocuspocus room protocol", () => {
+  it("refreshes peers without echoing saves and rebases a racing write after a missed notification", async () => {
+    const http = globalThis.fetch;
+    const original = "# Original\n\nBody";
+    let stored = {
+      contentMd: original,
+      ydocState: buildGithubSnapshot(
+        { contentMd: original, ydocState: null },
+        original,
+      ),
+      revision: "0",
+    };
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, request: RequestInit) => {
+      if (request.method === "GET") return Response.json(stored);
+      const body = JSON.parse(String(request.body));
+      writes.push(body.revision);
+      if (body.revision !== stored.revision)
+        return new Response(null, { status: 409 });
+      stored = { ...body, revision: "3" };
+      return Response.json({ revision: stored.revision });
+    });
+    await start();
+    const writer = await connect("editor");
+    const viewer = await connect("viewer", false);
+    const pull = (contentMd: string, revision: string) => {
+      stored = {
+        contentMd,
+        revision,
+        ydocState: buildGithubSnapshot(stored, contentMd),
+      };
+    };
+    const notify = async (key = secret) =>
+      (
+        await http(new URL("/github-refresh", service.httpURL), {
+          method: "POST",
+          headers: { "x-collab-secret": key },
+          body: JSON.stringify({ documentIds: [name, crypto.randomUUID()] }),
+        })
+      ).status;
+    pull("# GitHub\n\nBody", "1");
+    expect(await notify("incorrect")).toBe(401);
+    expect(await notify()).toBe(204);
+    expect(await notify()).toBe(204);
+    await waitForSocket(() => {
+      for (const { provider, messages } of [writer, viewer]) {
+        expect(captureRoom(provider.document).contentMd).toBe(stored.contentMd);
+        expect(messages).toEqual(["saved", "saved"]);
+      }
+    });
+    expect(writes).toEqual([]);
+
+    pull("# GitHub again\n\nBody", "2");
+    const fragment = writer.provider.document.getXmlFragment("default");
+    const paragraph = fragment.get(1) as Y.XmlElement;
+    (paragraph.get(0) as Y.XmlText).insert(4, " from editor");
+    await waitForSocket(() => {
+      expect(stored.contentMd).toBe("# GitHub again\n\nBody from editor");
+      expect(captureRoom(viewer.provider.document).contentMd).toBe(
+        stored.contentMd,
+      );
+    });
+    expect(writes).toEqual(["1", "2"]);
+    expect(writer.messages).not.toContain("save-error");
+  });
+
   it("keeps agent authority separate from writers and restricts cancellation to the requester", async () => {
     const http = globalThis.fetch;
     vi.stubGlobal("fetch", async () =>

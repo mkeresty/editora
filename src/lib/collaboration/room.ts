@@ -55,3 +55,43 @@ export function captureRoom(doc: Y.Doc) {
     snapshot: snapshotId(doc),
   };
 }
+
+// Reconcile against the existing XML fragment. A fresh seed would duplicate
+// paragraphs when an offline peer reconnects and invalidate comment positions.
+export function buildGithubSnapshot(
+  state: { contentMd: string; ydocState: string | null },
+  markdown: string,
+): string {
+  const doc = new Y.Doc();
+  try {
+    if (state.ydocState !== null) loadRoom(doc, state);
+    loadRoom(doc, { contentMd: markdown, ydocState: null });
+    return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+  } finally {
+    doc.destroy();
+  }
+}
+
+// Validate ancestry before touching a live room. Reject a reset or an older
+// snapshot, including one missing only a deletion.
+export function mergeDurableRoom(doc: Y.Doc, durable: string, encoded: string) {
+  const previous = Y.decodeSnapshot(Buffer.from(durable, "base64"));
+  const update = Buffer.from(encoded, "base64");
+  const next = new Y.Doc();
+  try {
+    Y.applyUpdate(next, update);
+    const current = Y.snapshot(next);
+    for (const [client, clock] of previous.sv) {
+      if ((current.sv.get(client) ?? 0) < clock) return null;
+    }
+    const union = Y.createSnapshot(
+      Y.mergeDeleteSets([current.ds, previous.ds]),
+      current.sv,
+    );
+    if (!Y.equalSnapshots(Y.snapshot(next), union)) return null;
+    Y.applyUpdate(doc, update, { source: "local", skipStoreHooks: true });
+    return snapshotId(next);
+  } finally {
+    next.destroy();
+  }
+}

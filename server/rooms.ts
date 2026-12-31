@@ -1,3 +1,4 @@
+import { refreshGithubRooms } from "./github-refresh";
 import { copyeditLeases } from "./copyedit";
 import { Server, type Connection, type Document } from "@hocuspocus/server";
 
@@ -9,6 +10,7 @@ import {
 import {
   captureRoom,
   loadRoom,
+  mergeDurableRoom,
   snapshotId,
 } from "../src/lib/collaboration/room";
 import {
@@ -135,6 +137,27 @@ export function createRoomServer(options: {
     return result.revision as string;
   }
 
+  // Both callers hold saveMutex. The app sends only invalidations. Re-read
+  // storage here so delayed notifications can never roll a room backwards.
+  async function refresh(document: Document) {
+    const room = rooms.get(document);
+    if (!room) throw new StorageError(409);
+    const state = await storage(
+      `/api/collab/document?documentId=${encodeURIComponent(document.name)}`,
+    );
+    if (state.revision === room.revision) return;
+    const durable = typeof state.ydocState === "string"
+      ? mergeDurableRoom(document, room.durable, state.ydocState)
+      : null;
+    if (!durable) throw new StorageError(409);
+    room.revision = state.revision;
+    room.durable = durable;
+    room.pending = undefined;
+    // Local edits can arrive during the read. Only acknowledge the exact
+    // durable snapshot and let the normal writer persist the merged result.
+    document.broadcastStateless(saved(durable));
+  }
+
   return new Server<CollabTicketPayload>({
     port: options.port,
     address: options.port === 0 ? "127.0.0.1" : undefined,
@@ -149,6 +172,11 @@ export function createRoomServer(options: {
 
     async onRequest(payload) {
       const { request, response } = payload;
+      if (request.url === "/github-refresh") {
+        const status = await refreshGithubRooms(payload, secret, refresh);
+        response.writeHead(status, { "cache-control": "no-store" }).end();
+        return Promise.reject();
+      }
       if (request.url === "/copyedit") {
         response
           .writeHead(await tasks.update(payload), { "cache-control": "no-store" })
@@ -296,7 +324,19 @@ export function createRoomServer(options: {
               actorId: room.lastWriter,
             };
           }
-          room.revision = await commit(room.pending);
+          try {
+            room.revision = await commit(room.pending);
+          } catch (error) {
+            if (!(error instanceof StorageError && error.status === 409)) throw error;
+            // A pull may have won the DB lock before its notification arrived.
+            // Rebase on its actual Yjs history and retry with the new revision.
+            const previous = room.revision;
+            await refresh(document);
+            if (room.revision === previous) throw error;
+            if (room.durable === snapshotId(document)) break;
+            if (pass === 0) continue;
+            throw new StorageError(503); // Retry outside the mutex after backoff.
+          }
           room.durable = room.pending.snapshot;
           room.pending = undefined;
           document.broadcastStateless(saved(room.durable));
