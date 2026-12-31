@@ -1,7 +1,8 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { document, folder, user, workspaceMember } from "@/db/schema";
+import { canEdit, isUuid } from "@/lib/workspaces/access";
 
 export type DocumentSummary = {
   id: string;
@@ -17,6 +18,7 @@ export type FolderSummary = {
 
 /** Throws when the user is not a member of the document's workspace. */
 async function requireMembership(userId: string, workspaceId: string) {
+  if (!isUuid(workspaceId)) throw new Error("Invalid workspace");
   const [member] = await db
     .select({ id: workspaceMember.id })
     .from(workspaceMember)
@@ -60,7 +62,8 @@ export async function listWorkspaceTree(userId: string, workspaceId: string) {
   return { folders, documents };
 }
 
-export async function listRecentDocuments(userId: string, limit = 5) {
+export async function listRecentDocuments(userId: string, limit = 5, workspaceId?: string) {
+  if (workspaceId !== undefined && !isUuid(workspaceId)) return [];
   return db
     .select({
       id: document.id,
@@ -75,8 +78,64 @@ export async function listRecentDocuments(userId: string, limit = 5) {
         eq(workspaceMember.userId, userId),
       ),
     )
+    .where(workspaceId ? eq(document.workspaceId, workspaceId) : undefined)
     .orderBy(desc(document.updatedAt))
     .limit(limit);
+}
+
+type WriteTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type WriteTarget = { kind: "workspace" | "document" | "folder"; id: string };
+
+/**
+ * Resolve the workspace from the actual target, never from a client-supplied
+ * permission or active workspace. Lock the membership until the write commits
+ * so a concurrent role change cannot invalidate the authorization check.
+ */
+async function withWriteAccess<T>(
+  userId: string,
+  target: WriteTarget,
+  write: (tx: WriteTransaction, workspaceId: string) => Promise<T>,
+) {
+  if (!isUuid(target.id)) throw new Error("Invalid target");
+  return db.transaction(async (tx) => {
+    const scope =
+      target.kind === "workspace"
+        ? eq(workspaceMember.workspaceId, target.id)
+        : inArray(
+            workspaceMember.workspaceId,
+            target.kind === "document"
+              ? tx
+                  .select({ id: document.workspaceId })
+                  .from(document)
+                  .where(eq(document.id, target.id))
+              : tx
+                  .select({ id: folder.workspaceId })
+                  .from(folder)
+                  .where(eq(folder.id, target.id)),
+          );
+    const [member] = await tx
+      .select({ workspaceId: workspaceMember.workspaceId, role: workspaceMember.role })
+      .from(workspaceMember)
+      .where(and(eq(workspaceMember.userId, userId), scope))
+      .for("share");
+    if (!member || !canEdit(member.role)) throw new Error("Write access denied");
+    return write(tx, member.workspaceId);
+  });
+}
+
+async function requireFolder(
+  tx: WriteTransaction,
+  workspaceId: string,
+  folderId: string | null,
+) {
+  if (folderId === null) return;
+  if (!isUuid(folderId)) throw new Error("Invalid folder");
+  const [target] = await tx
+    .select({ id: folder.id })
+    .from(folder)
+    .where(and(eq(folder.id, folderId), eq(folder.workspaceId, workspaceId)))
+    .for("key share");
+  if (!target) throw new Error("Folder not found");
 }
 
 export async function createDocument(input: {
@@ -85,20 +144,26 @@ export async function createDocument(input: {
   folderId?: string | null;
   title?: string;
 }) {
-  await requireMembership(input.userId, input.workspaceId);
-
-  const [created] = await db
-    .insert(document)
-    .values({
-      workspaceId: input.workspaceId,
-      folderId: input.folderId ?? null,
-      title: input.title?.trim() || "Untitled",
-      contentMd: "",
-      createdBy: input.userId,
-      updatedBy: input.userId,
-    })
-    .returning();
-  return created;
+  return withWriteAccess(
+    input.userId,
+    { kind: "workspace", id: input.workspaceId },
+    async (tx, workspaceId) => {
+      const folderId = input.folderId ?? null;
+      await requireFolder(tx, workspaceId, folderId);
+      const [created] = await tx
+        .insert(document)
+        .values({
+          workspaceId,
+          folderId,
+          title: input.title?.trim() || "Untitled",
+          contentMd: "",
+          createdBy: input.userId,
+          updatedBy: input.userId,
+        })
+        .returning();
+      return created;
+    },
+  );
 }
 
 export async function createFolder(input: {
@@ -106,13 +171,18 @@ export async function createFolder(input: {
   workspaceId: string;
   name: string;
 }) {
-  await requireMembership(input.userId, input.workspaceId);
-  const name = input.name.trim() || "New folder";
-  const [created] = await db
-    .insert(folder)
-    .values({ workspaceId: input.workspaceId, name, createdBy: input.userId })
-    .returning();
-  return created;
+  return withWriteAccess(
+    input.userId,
+    { kind: "workspace", id: input.workspaceId },
+    async (tx, workspaceId) => {
+      const name = input.name.trim() || "New folder";
+      const [created] = await tx
+        .insert(folder)
+        .values({ workspaceId, name, createdBy: input.userId })
+        .returning();
+      return created;
+    },
+  );
 }
 
 export async function renameDocument(input: {
@@ -120,33 +190,57 @@ export async function renameDocument(input: {
   documentId: string;
   title: string;
 }) {
-  await getDocumentForUser(input.userId, input.documentId);
-  await db
-    .update(document)
-    .set({ title: input.title.trim() || "Untitled", updatedBy: input.userId })
-    .where(eq(document.id, input.documentId));
+  await saveDocumentContent({
+    userId: input.userId,
+    documentId: input.documentId,
+    title: input.title,
+  });
 }
 
 export async function deleteDocumentForUser(userId: string, documentId: string) {
-  const doc = await getDocumentForUser(userId, documentId);
-  await db.delete(document).where(eq(document.id, documentId));
-  return doc;
+  return withWriteAccess(
+    userId,
+    { kind: "document", id: documentId },
+    async (tx, workspaceId) => {
+      const [deleted] = await tx
+        .delete(document)
+        .where(and(eq(document.id, documentId), eq(document.workspaceId, workspaceId)))
+        .returning({ id: document.id });
+      if (!deleted) throw new Error("Document not found");
+      return deleted;
+    },
+  );
 }
 
 export async function duplicateDocument(userId: string, documentId: string) {
-  const doc = await getDocumentForUser(userId, documentId);
-  const [created] = await db
-    .insert(document)
-    .values({
-      workspaceId: doc.workspaceId,
-      folderId: doc.folderId,
-      title: `${doc.title} copy`,
-      contentMd: doc.contentMd,
-      createdBy: userId,
-      updatedBy: userId,
-    })
-    .returning();
-  return created;
+  return withWriteAccess(
+    userId,
+    { kind: "document", id: documentId },
+    async (tx, workspaceId) => {
+      const [doc] = await tx
+        .select({
+          folderId: document.folderId,
+          title: document.title,
+          contentMd: document.contentMd,
+        })
+        .from(document)
+        .where(and(eq(document.id, documentId), eq(document.workspaceId, workspaceId)));
+      if (!doc) throw new Error("Document not found");
+      await requireFolder(tx, workspaceId, doc.folderId);
+      const [created] = await tx
+        .insert(document)
+        .values({
+          workspaceId,
+          folderId: doc.folderId,
+          title: `${doc.title} copy`,
+          contentMd: doc.contentMd,
+          createdBy: userId,
+          updatedBy: userId,
+        })
+        .returning();
+      return created;
+    },
+  );
 }
 
 export async function moveDocumentToFolder(input: {
@@ -154,11 +248,19 @@ export async function moveDocumentToFolder(input: {
   documentId: string;
   folderId: string | null;
 }) {
-  await getDocumentForUser(input.userId, input.documentId);
-  await db
-    .update(document)
-    .set({ folderId: input.folderId, updatedBy: input.userId })
-    .where(eq(document.id, input.documentId));
+  await withWriteAccess(
+    input.userId,
+    { kind: "document", id: input.documentId },
+    async (tx, workspaceId) => {
+      await requireFolder(tx, workspaceId, input.folderId);
+      const [moved] = await tx
+        .update(document)
+        .set({ folderId: input.folderId, updatedBy: input.userId })
+        .where(and(eq(document.id, input.documentId), eq(document.workspaceId, workspaceId)))
+        .returning({ id: document.id });
+      if (!moved) throw new Error("Document not found");
+    },
+  );
 }
 
 export async function renameFolderForUser(input: {
@@ -166,43 +268,58 @@ export async function renameFolderForUser(input: {
   folderId: string;
   name: string;
 }) {
-  await getFolderForUser(input.userId, input.folderId);
-  await db
-    .update(folder)
-    .set({ name: input.name.trim() || "Untitled folder" })
-    .where(eq(folder.id, input.folderId));
+  await withWriteAccess(
+    input.userId,
+    { kind: "folder", id: input.folderId },
+    async (tx, workspaceId) => {
+      const [renamed] = await tx
+        .update(folder)
+        .set({ name: input.name.trim() || "Untitled folder" })
+        .where(and(eq(folder.id, input.folderId), eq(folder.workspaceId, workspaceId)))
+        .returning({ id: folder.id });
+      if (!renamed) throw new Error("Folder not found");
+    },
+  );
 }
 
 export async function deleteFolderForUser(userId: string, folderId: string) {
   // Documents inside fall back to the workspace root (folder_id set null).
-  await getFolderForUser(userId, folderId);
-  await db.delete(folder).where(eq(folder.id, folderId));
+  await withWriteAccess(userId, { kind: "folder", id: folderId }, async (tx, workspaceId) => {
+    const [deleted] = await tx
+      .delete(folder)
+      .where(and(eq(folder.id, folderId), eq(folder.workspaceId, workspaceId)))
+      .returning({ id: folder.id });
+    if (!deleted) throw new Error("Folder not found");
+  });
 }
 
-async function getFolderForUser(userId: string, folderId: string) {
+function membershipForDocument(userId: string) {
+  return and(
+    eq(workspaceMember.workspaceId, document.workspaceId),
+    eq(workspaceMember.userId, userId),
+  );
+}
+
+export async function getDocumentWorkspaceId(userId: string, documentId: string) {
+  if (!isUuid(documentId)) return null;
   const [row] = await db
-    .select({ id: folder.id, workspaceId: folder.workspaceId })
-    .from(folder)
-    .innerJoin(
-      workspaceMember,
-      and(
-        eq(workspaceMember.workspaceId, folder.workspaceId),
-        eq(workspaceMember.userId, userId),
-      ),
-    )
-    .where(eq(folder.id, folderId))
+    .select({ workspaceId: document.workspaceId })
+    .from(document)
+    .innerJoin(workspaceMember, membershipForDocument(userId))
+    .where(eq(document.id, documentId))
     .limit(1);
-  if (!row) throw new Error("Folder not found");
-  return row;
+  return row?.workspaceId ?? null;
 }
 
 export async function getDocumentForUser(userId: string, documentId: string) {
+  if (!isUuid(documentId)) return null;
   const [row] = await db
     .select({
       id: document.id,
       title: document.title,
       contentMd: document.contentMd,
       workspaceId: document.workspaceId,
+      role: workspaceMember.role,
       folderId: document.folderId,
       createdAt: document.createdAt,
       updatedAt: document.updatedAt,
@@ -210,15 +327,12 @@ export async function getDocumentForUser(userId: string, documentId: string) {
       authorName: user.name,
     })
     .from(document)
-    .leftJoin(folder, eq(document.folderId, folder.id))
-    .innerJoin(user, eq(document.createdBy, user.id))
-    .innerJoin(
-      workspaceMember,
-      and(
-        eq(workspaceMember.workspaceId, document.workspaceId),
-        eq(workspaceMember.userId, userId),
-      ),
+    .leftJoin(
+      folder,
+      and(eq(document.folderId, folder.id), eq(document.workspaceId, folder.workspaceId)),
     )
+    .innerJoin(user, eq(document.createdBy, user.id))
+    .innerJoin(workspaceMember, membershipForDocument(userId))
     .where(eq(document.id, documentId))
     .limit(1);
   return row ?? null;
@@ -230,16 +344,30 @@ export async function saveDocumentContent(input: {
   title?: string;
   contentMd?: string;
 }) {
-  await getDocumentForUser(input.userId, input.documentId);
-  await db
-    .update(document)
-    .set({
-      ...(input.title !== undefined
-        ? { title: input.title.trim() || "Untitled" }
-        : {}),
-      ...(input.contentMd !== undefined ? { contentMd: input.contentMd } : {}),
-      updatedBy: input.userId,
-      updatedAt: new Date(),
-    })
-    .where(eq(document.id, input.documentId));
+  if (input.contentMd !== undefined && process.env.NEXT_PUBLIC_COLLAB_HOST) {
+    throw new Error("A live room owns document content");
+  }
+  if (input.title === undefined && input.contentMd === undefined) {
+    throw new Error("Missing document changes");
+  }
+  await withWriteAccess(
+    input.userId,
+    { kind: "document", id: input.documentId },
+    async (tx, workspaceId) => {
+      const [saved] = await tx
+        .update(document)
+        .set({
+          ...(input.title !== undefined ? { title: input.title.trim() || "Untitled" } : {}),
+          // Solo writes invalidate any old room snapshot before collaboration resumes.
+          ...(input.contentMd !== undefined
+            ? { contentMd: input.contentMd, ydocState: null }
+            : {}),
+          updatedBy: input.userId,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(document.id, input.documentId), eq(document.workspaceId, workspaceId)))
+        .returning({ id: document.id });
+      if (!saved) throw new Error("Document not found");
+    },
+  );
 }
