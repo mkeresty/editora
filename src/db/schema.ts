@@ -165,6 +165,7 @@ export const folder = pgTable(
       .references(() => workspace.id, { onDelete: "cascade" }),
     parentFolderId: uuid("parent_folder_id"),
     name: protectedText("folder", "name").notNull(),
+    githubDirectory: protectedText("folder", "github_directory"),
     position: integer("position").notNull().default(0),
     createdBy: text("created_by")
       .notNull()

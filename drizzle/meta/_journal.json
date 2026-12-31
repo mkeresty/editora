@@ -71,6 +71,13 @@
       "when": 1798683814731,
       "tag": "0009_document_guests",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798689958158,
+      "tag": "0010_github_directories",
+      "breakpoints": true
     }
   ]
 }

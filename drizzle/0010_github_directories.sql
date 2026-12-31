@@ -1,0 +1,1 @@
+ALTER TABLE "folder" ADD COLUMN "github_directory" text;

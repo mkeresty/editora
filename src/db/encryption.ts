@@ -16,7 +16,7 @@ export const protectedColumns: Record<string, readonly string[]> = {
   verification: ["identifier", "value"],
   workspace: ["name", "slug"],
   workspace_invite: ["token"],
-  folder: ["name"],
+  folder: ["name", "github_directory"],
   document: ["title", "content_md", "ydoc_state"],
   document_version: ["title", "content_md"],
   comment_thread: ["quote", "start_position", "end_position", "suggestion"],
