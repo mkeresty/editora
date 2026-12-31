@@ -1,5 +1,29 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, signUp, test } from "./fixtures";
+
+// Remote caret labels are view decorations. They can appear in the middle
+// of a word in DOM textContent without being part of the shared document.
+function documentText(editor: Locator) {
+  return editor.evaluate((node) => {
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy
+      .querySelectorAll(".collaboration-carets__caret, .ProseMirror-yjs-cursor")
+      .forEach((caret) => caret.remove());
+    return Array.from(copy.children, (block) => block.textContent).join("\n");
+  });
+}
+
+async function placeAtEnd(editor: Locator) {
+  await editor
+    .locator("p")
+    .last()
+    .evaluate((paragraph) => {
+      (paragraph.closest("[contenteditable]") as HTMLElement).focus();
+      const selection = window.getSelection();
+      selection?.selectAllChildren(paragraph);
+      selection?.collapseToEnd();
+    });
+}
 
 async function createDocument(page: Page) {
   await signUp(page, "Alice Writer");
@@ -75,32 +99,43 @@ test("concurrent writers converge, reconnect and reopen a durable document", asy
     a.keyboard.insertText("From Alice"),
     b.keyboard.insertText("From Bob"),
   ]);
-  await expect(editorA).toContainText("From Bob");
-  await expect(editorB).toContainText("From Alice");
+  await expect.poll(() => documentText(editorA)).toContain("From Bob");
+  await expect.poll(() => documentText(editorB)).toContain("From Alice");
+  const shared = await documentText(editorA);
+  await expect.poll(() => documentText(editorB)).toBe(shared);
   await expect(a.locator(".collaboration-carets__caret")).toBeVisible();
 
   await b.context().setOffline(true);
   await expect(
     b.getByRole("button", { name: "Retry connection" }),
   ).toBeVisible();
-  await editorB.locator("p").last().click();
+  await placeAtEnd(editorB);
   await b.keyboard.insertText("Offline draft");
   await expect(b.getByText("Unsaved changes", { exact: true })).toBeVisible();
-  await editorA.locator("p").last().click();
+  await placeAtEnd(editorA);
   await a.keyboard.insertText("Still online");
   await a.getByLabel("Document title").fill("Shared offline guide");
   await a.getByLabel("Document title").blur();
   await expect(a.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
   await b.context().setOffline(false);
-  await expect(editorA).toContainText("Offline draft", { timeout: 20_000 });
-  await expect(editorB).toContainText("Still online", { timeout: 20_000 });
+  await expect
+    .poll(() => documentText(editorA), { timeout: 20_000 })
+    .toContain("Offline draft");
+  await expect
+    .poll(() => documentText(editorB), { timeout: 20_000 })
+    .toContain("Still online");
+  const merged = await documentText(editorA);
+  await expect.poll(() => documentText(editorB)).toBe(merged);
   await expect(b.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
   await expect(a.getByText(/Saved \d/)).toBeVisible({ timeout: 15_000 });
-  await expect(b.getByLabel("Document title")).toHaveValue("Shared offline guide");
+  await expect(b.getByLabel("Document title")).toHaveValue(
+    "Shared offline guide",
+  );
   await b.close();
   await a.goto("/app");
   await a.goto(url);
   await expect(editorA.locator("h1")).toHaveText("Shared notes");
+  await expect.poll(() => documentText(editorA)).toBe(merged);
   for (const text of [
     "From Alice",
     "From Bob",

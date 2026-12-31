@@ -44,7 +44,10 @@ test("a delayed rename cannot overwrite a teammate's title without a decision", 
       } finally {
         release();
       }
-      const conflict = page.getByRole("alert").filter({ hasText: shared });
+      const conflict = page.getByRole("alert").filter({
+        has: page.getByRole("button", { name: choice }),
+      });
+      await expect(conflict).toContainText(shared);
       await expect(conflict).toBeVisible();
       await expect(title).toHaveValue(local);
       await expect(peerTitle).toHaveValue(shared);
