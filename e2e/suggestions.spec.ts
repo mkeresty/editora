@@ -13,15 +13,27 @@ async function openSelection(page: Page) {
   await expect(editor).toBeEditable();
   const paragraph = editor.locator("p").first();
   await expect(paragraph).toContainText(original);
-  await paragraph.click({ position: { x: 1, y: 10 } });
-  for (let i = 0; i < original.length; i++)
-    await page.keyboard.press("Shift+ArrowRight");
-  await expect
-    .poll(() => page.evaluate(() => window.getSelection()?.toString()))
-    .toBe(original);
-  await expect(
-    page.getByRole("button", { name: "Add comment", exact: true }),
-  ).toBeVisible();
+  // Peer cursor widgets can consume arrow keys without extending the text.
+  // Select until the requested passage is highlighted, including when a
+  // presence update lands between focus and the first keystroke.
+  await expect(async () => {
+    await paragraph.click({ position: { x: 1, y: 10 }, timeout: 2000 });
+    for (let i = 0; i < original.length + 6; i++) {
+      await page.keyboard.press("Shift+ArrowRight");
+      const selected = await page.evaluate(
+        () => window.getSelection()?.toString() ?? "",
+      );
+      if (selected === original) break;
+      if (!original.startsWith(selected))
+        throw new Error("Selection left the passage");
+    }
+    await expect(
+      page.getByRole("button", { name: "Add comment", exact: true }),
+    ).toBeVisible({ timeout: 1500 });
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(
+      original,
+    );
+  }).toPass({ timeout: 10000 });
   await page.getByRole("button", { name: "Comments", exact: true }).click();
   return page.getByRole("dialog", { name: "Comments" });
 }

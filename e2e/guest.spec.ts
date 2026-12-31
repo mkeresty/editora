@@ -87,7 +87,9 @@ test("a single-use document invitation shows saved edits without room or workspa
     expect((await guest.request.get(api)).status()).toBe(404);
     await guest.goto(invitation);
     await guest.getByRole("button", { name: "Accept and read" }).click();
-    await expect(guest.getByText("Invitation unavailable")).toBeVisible();
+    await expect(
+      guest.getByRole("heading", { name: "Invitation unavailable" }),
+    ).toBeVisible();
   } finally {
     await guest.close();
   }
