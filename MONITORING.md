@@ -1,0 +1,32 @@
+# Production readiness and room alerts
+
+## On-demand probe
+
+Run **Production readiness** from the Actions tab on the deployed branch, or run this command in a clean checkout with Node 22.18 or later. No dependency installation, credentials or authenticated sessions are required.
+
+```sh
+node --experimental-strip-types scripts/production-probe.mts
+```
+
+The probe checks three fixed HTTPS endpoints in parallel. Redirects fail. It sends no cookies or service secrets.
+
+| Endpoint | Required response |
+| --- | --- |
+| `https://editora.sh/sign-in` | HTTP 200, HTML sign-in form, password field and HSTS for at least one year |
+| `https://editora.sh/api/collab/health` | HTTP 401 for anonymous readers and HSTS for at least one year |
+| `https://editora-collab.onrender.com/healthz` | HTTP 200, no-store and exactly `{"ok":true}` from the room's authenticated storage check |
+
+The first complete pass exits successfully. A failing group retries after three seconds, then after another eleven seconds to outlast the room's ten-second readiness cache. Each request has a ten-second timeout. Three failing attempts exit with status 1, making the Actions job fail. The output records the attempt and failing checks without response bodies or credentials. A sign-in page check cannot verify email delivery, OAuth, browser interactivity or a durable write.
+
+## Room logs
+
+- `room_started` appears once when the room server starts listening. Correlate repeated starts with deploy history. A matching deployment is expected. Investigate unexpected restarts or crash loops even if probes pass.
+- `room_save_failed` reports `denied` for a 401 or 403, `missing-or-stale` for 404 or 409, or `unavailable` for other failures. Each category emits at most once per process per minute. The signal omits exception text, room and account identifiers, drafts and secrets. Event totals undercount failed saves during an outage.
+- Investigate `unavailable` immediately. Check database connectivity, the latest migrations and service readiness. Ask affected writers to keep their tabs open until they see a saved acknowledgement. Check role changes and deletion before treating isolated authorization or missing-document events as outages. Repeated conflicts may indicate overlapping room owners.
+- Keep process liveness separate from storage readiness. Restarting on a database outage can interrupt retries and lose unsaved room state. Verify a real collaborative write and a cold reopen before clearing a save incident.
+
+## Scheduling and delivery
+
+The workflow is manual. No recurring runs, paging integration or external notifications are configured here. A failed job by itself does not establish that an operator receives alerts.
+
+For continuous coverage, use a monitor independent of the application host with a timeout above 44 seconds, and route room log events separately. A five-minute cadence runs 288 probes per day. It can consume hosted runner minutes and keep a sleeping service awake. Scheduled CI can also be delayed. Choose a budget and alert recipient before enabling a schedule. Test delivery and recovery with an isolated staging outage, including a save failure while the public page remains healthy. Record receipt and time to recovery before marking hosted alerting complete.

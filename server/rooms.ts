@@ -51,6 +51,23 @@ export function createRoomServer(options: {
   const rooms = new WeakMap<Document, Room>();
   let lastProbe: { until: number; result: Promise<boolean> } | undefined;
 
+  // Keep cardinality independent of the number of rooms and retries. Never
+  // include upstream messages, credentials, content, identity or room IDs.
+  const nextReport = new Map<string, number>();
+  function reportFailure(error: unknown) {
+    const status = error instanceof StorageError ? error.status : 0;
+    const reason =
+      status === 401 || status === 403
+        ? "denied"
+        : status === 404 || status === 409
+          ? "missing-or-stale"
+          : "unavailable";
+    const now = performance.now();
+    if ((nextReport.get(reason) ?? 0) > now) return;
+    nextReport.set(reason, now + 60_000);
+    console.error(JSON.stringify({ event: "room_save_failed", reason }));
+  }
+
   function ready() {
     if (lastProbe && lastProbe.until > Date.now()) return lastProbe.result;
     // Coalesce public probes. Do not let the caller select the request target.
@@ -126,6 +143,10 @@ export function createRoomServer(options: {
     debounce: options.debounce ?? 900,
     maxDebounce: 5_000,
 
+    async onListen() {
+      console.info(JSON.stringify({ event: "room_started" }));
+    },
+
     async onRequest(payload) {
       const { request, response } = payload;
       if (request.url === "/copyedit") {
@@ -189,13 +210,18 @@ export function createRoomServer(options: {
       loadRoom(document, state);
       let revision = state.revision;
       if (state.ydocState === null) {
-        revision = await commit({
-          ...captureRoom(document),
-          contentMd: state.contentMd,
-          documentId: documentName,
-          revision,
-          actorId: null,
-        });
+        try {
+          revision = await commit({
+            ...captureRoom(document),
+            contentMd: state.contentMd,
+            documentId: documentName,
+            revision,
+            actorId: null,
+          });
+        } catch (error) {
+          reportFailure(error);
+          throw new Error("Room initialization failed");
+        }
       }
       rooms.set(document, { revision, durable: snapshotId(document) });
     },
@@ -245,8 +271,9 @@ export function createRoomServer(options: {
     },
 
     async beforeUnloadDocument({ document }) {
-      if (rooms.get(document)?.retry)
-        throw new Error("Room persistence pending");
+      // Reject silently so Hocuspocus retains the retrying room without
+      // duplicating the rate-limited signal on every attempted unload.
+      if (rooms.get(document)?.retry) return Promise.reject();
       tasks.clear(document);
     },
 
@@ -275,6 +302,7 @@ export function createRoomServer(options: {
           document.broadcastStateless(saved(room.durable));
         }
       } catch (error) {
+        reportFailure(error);
         document.broadcastStateless(JSON.stringify({ type: "save-error" }));
         if (
           error instanceof StorageError &&
@@ -287,7 +315,8 @@ export function createRoomServer(options: {
         room.retry = setTimeout(() => {
           void instance.storeDocumentHooks(document, payload, true);
         }, options.retryMs ?? 5_000);
-        throw error;
+        // beforeUnloadDocument retains unsaved work. Passing the raw error
+        // through Hocuspocus would log its stack and message on every retry.
       }
     },
   });
