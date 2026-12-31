@@ -6,6 +6,7 @@ import {
   disconnectGithub,
   importGithubAction,
   publishGithubAction,
+  prepareGithubFileAction,
 } from "./actions";
 
 const mocks = vi.hoisted(() => ({
@@ -14,11 +15,14 @@ const mocks = vi.hoisted(() => ({
   token: vi.fn<typeof import("@/lib/github/auth").getGithubToken>(),
   clear: vi.fn<typeof import("@/lib/github/auth").clearGithubToken>(),
   read: vi.fn<typeof import("@/lib/github/import").readGithubMarkdown>(),
+  inspect: vi.fn<typeof import("@/lib/github/import").inspectNewGithubPath>(),
+  note: vi.fn<typeof import("@/lib/github/source").readUnlinkedNote>(),
   publish: vi.fn<typeof import("@/lib/github/source").publishRepositoryFile>(),
   store: vi.fn<typeof import("@/lib/github/source").importRepositoryFile>(),
   redirect: vi.fn<(path: string) => never>(),
 }));
 
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/workspaces/context", () => ({
   getWorkspaceContext: mocks.context,
@@ -30,11 +34,13 @@ vi.mock("@/lib/github/auth", () => ({
 vi.mock("@/lib/github/import", async (original) => ({
   ...(await original<typeof import("@/lib/github/import")>()),
   readGithubMarkdown: mocks.read,
+  inspectNewGithubPath: mocks.inspect,
 }));
 vi.mock("@/lib/github/source", () => ({
   canImportRepository: mocks.canImport,
   importRepositoryFile: mocks.store,
   publishRepositoryFile: mocks.publish,
+  readUnlinkedNote: mocks.note,
 }));
 
 const userId = "authenticated-owner";
@@ -292,5 +298,75 @@ describe("publisher form boundaries", () => {
     expect(await publish()).toMatchObject({
       error: expect.stringMatching(/Check GitHub/),
     });
+  });
+});
+
+describe("new Markdown destination", () => {
+  const target = {
+    repository: file.repository,
+    repositoryId: file.repositoryId,
+    branch: file.branch,
+    path: "notes/weekly/status.md",
+    commitSha: file.commitSha,
+    blobSha: null,
+  };
+  beforeEach(() => {
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+    mocks.inspect.mockResolvedValue(target);
+    mocks.note.mockResolvedValue({ title: "Status", contentMd: "# Saved\n" });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  function preview(duplicate = false) {
+    const form = new FormData();
+    form.set("repository", target.repository);
+    form.set("documentId", documentId);
+    form.set("path", target.path);
+    form.set("contentMd", "Untrusted replacement");
+    if (duplicate) form.append("path", "other.md");
+    return prepareGithubFileAction(workspaceId, null, form);
+  }
+  it("uses the stored draft and the resolved default branch without publishing", async () => {
+    mocks.token
+      .mockResolvedValueOnce("read-only")
+      .mockResolvedValueOnce("publish-token");
+    const result = await preview();
+    expect(mocks.inspect).toHaveBeenCalledWith("read-only", {
+      repository: target.repository,
+      path: target.path,
+      branch: undefined,
+    });
+    expect(mocks.note).toHaveBeenCalledWith(userId, workspaceId, documentId);
+    expect(result).toMatchObject({
+      title: "Status",
+      contentMd: "# Saved\n",
+      review: {
+        path: target.path,
+        branch: file.branch,
+        receipt: expect.stringMatching(/^ed1:/),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("publish-token");
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+  it("requires an owner and both authorizations before inspecting the repo", async () => {
+    mocks.canImport.mockResolvedValueOnce(false);
+    expect(await preview()).toHaveProperty("error");
+    expect(mocks.token).not.toHaveBeenCalled();
+    mocks.token.mockResolvedValueOnce(null);
+    expect(await preview()).toHaveProperty("error");
+    mocks.token.mockResolvedValueOnce(token).mockResolvedValueOnce(null);
+    expect(await preview()).toHaveProperty("error");
+    expect(await preview(true)).toHaveProperty("error");
+    expect(mocks.inspect).not.toHaveBeenCalled();
+    expect(mocks.note).not.toHaveBeenCalled();
+  });
+  it("rejects unavailable, empty, oversized and binary drafts", async () => {
+    mocks.note.mockResolvedValueOnce(null);
+    expect(await preview()).toHaveProperty("error");
+    for (const contentMd of ["  ", "x\0x", "木".repeat(180000)]) {
+      mocks.note.mockResolvedValueOnce({ title: "Draft", contentMd });
+      expect(await preview()).toHaveProperty("error");
+    }
+    expect(mocks.publish).not.toHaveBeenCalled();
   });
 });

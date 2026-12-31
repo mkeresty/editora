@@ -1,16 +1,23 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getWorkspaceContext } from "@/lib/workspaces/context";
 import { clearGithubToken, getGithubToken } from "@/lib/github/auth";
-import { GitHubImportError, readGithubMarkdown } from "@/lib/github/import";
+import {
+  GitHubImportError,
+  inspectNewGithubPath,
+  readGithubMarkdown,
+} from "@/lib/github/import";
 import {
   canImportRepository,
   importRepositoryFile,
   publishRepositoryFile,
+  readUnlinkedNote,
 } from "@/lib/github/source";
 import { compareMarkdown, type ChangeBlock } from "@/features/history/compare";
 
+import { readMarkdownFile } from "@/features/documents/markdown-file";
 import { createReview } from "@/lib/github/publish";
 
 export type ImportState =
@@ -96,6 +103,86 @@ export async function importGithubAction(
   redirect("/app/doc/" + documentId);
 }
 
+export type NewFileState =
+  | { error: string }
+  | {
+      title: string;
+      contentMd: string;
+      review: ReturnType<typeof createReview>;
+    }
+  | null;
+
+export async function prepareGithubFileAction(
+  workspaceId: string,
+  _previous: NewFileState,
+  form: FormData,
+): Promise<NewFileState> {
+  const { userId } = await getWorkspaceContext();
+  try {
+    const value = (name: string) => {
+      const entries = form.getAll(name);
+      if (
+        entries.length > 1 ||
+        (entries.length && typeof entries[0] !== "string")
+      )
+        throw new GitHubImportError(
+          "Check the destination fields and try again.",
+        );
+      return typeof entries[0] === "string" ? entries[0].trim() : "";
+    };
+    const documentId = value("documentId");
+    const input = {
+      repository: value("repository"),
+      branch: value("branch") || undefined,
+      path: value("path"),
+    };
+    if (!(await canImportRepository(userId, workspaceId)))
+      return { error: "Only the workspace owner can publish." };
+    const reader = await getGithubToken(userId, workspaceId);
+    const publisher = await getGithubToken(userId, workspaceId, true);
+    if (!reader || !publisher)
+      return {
+        error: "Reconnect GitHub and the publisher to review this file.",
+      };
+
+    // Inspect the pinned tree using reader access. Publishing independently
+    // checks the writer installation against this exact repository and head.
+    const target = await inspectNewGithubPath(reader, input);
+    const note = await readUnlinkedNote(userId, workspaceId, documentId);
+    if (!note) return { error: "Choose an unlinked note in this workspace." };
+    const file = new FormData();
+    file.set(
+      "file",
+      new File([note.contentMd], target.path.split("/").at(-1)!),
+    );
+    const checked = await readMarkdownFile(file);
+    if (!checked.ok) return { error: checked.error };
+    if (checked.contentMd !== note.contentMd || !note.contentMd.trim())
+      return {
+        error: "Save some valid Markdown in the note before publishing.",
+      };
+    return {
+      title: note.title,
+      contentMd: note.contentMd,
+      review: createReview(
+        userId,
+        workspaceId,
+        documentId,
+        publisher,
+        target,
+        note.contentMd,
+      ),
+    };
+  } catch (error) {
+    return {
+      error:
+        error instanceof GitHubImportError
+          ? error.message
+          : "Could not prepare a new GitHub file. Check the destination and try again.",
+    };
+  }
+}
+
 type PublishState = { error: string } | { commit: string } | null;
 
 export async function publishGithubAction(
@@ -122,6 +209,7 @@ export async function publishGithubAction(
       publisher,
       receipt,
     );
+    revalidatePath("/app/github");
     return { commit };
   } catch (error) {
     return {

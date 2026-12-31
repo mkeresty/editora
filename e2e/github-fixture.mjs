@@ -23,6 +23,10 @@ let head = "a".repeat(40);
 let blob = "b".repeat(40);
 let content = "# Original";
 const tree = "c".repeat(40);
+const folder = "1".repeat(40);
+const createdBlob = "2".repeat(40);
+let createdContent;
+const destination = "notes/summary.md";
 
 globalThis.fetch = async function (input, options) {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -79,6 +83,9 @@ globalThis.fetch = async function (input, options) {
           sha: tree,
           truncated: false,
           tree: [
+            ...(createdContent
+              ? [{ type: "tree", path: "notes", mode: "040000", sha: folder }]
+              : []),
             {
               type: "blob",
               path,
@@ -87,6 +94,29 @@ globalThis.fetch = async function (input, options) {
               size: Buffer.byteLength(content),
             },
           ],
+        });
+      case "/repos/" + repo + "/git/trees/" + folder:
+        if (!createdContent) return reject();
+        return Response.json({
+          sha: folder,
+          truncated: false,
+          tree: [
+            {
+              type: "blob",
+              path: "summary.md",
+              mode: "100644",
+              sha: createdBlob,
+              size: Buffer.byteLength(createdContent),
+            },
+          ],
+        });
+      case "/repos/" + repo + "/git/blobs/" + createdBlob:
+        if (!createdContent) return reject();
+        return Response.json({
+          sha: createdBlob,
+          size: Buffer.byteLength(createdContent),
+          encoding: "base64",
+          content: Buffer.from(createdContent).toString("base64"),
         });
       case "/repos/" + repo + "/git/blobs/" + blob:
         return Response.json({
@@ -124,11 +154,31 @@ globalThis.fetch = async function (input, options) {
   const addition = changes?.additions?.[0];
   if (
     !query.trim().startsWith("mutation PublishMarkdown") ||
-    variables.path !== path ||
+    variables.path !== addition?.path ||
     inputData.branch.id !== "branch" ||
     inputData.expectedHeadOid !== head ||
     changes.deletions ||
-    changes.additions.length !== 1 ||
+    changes.additions.length !== 1
+  )
+    return reject();
+  if (addition.path === destination && !createdContent) {
+    const draft = Buffer.from(addition.contents, "base64").toString();
+    if (
+      draft.trimEnd() !== "My new note" ||
+      inputData.message.headline !== "Create Markdown from Editora"
+    )
+      return reject();
+    head = "3".repeat(40);
+    createdContent = draft;
+    return Response.json({
+      data: {
+        createCommitOnBranch: {
+          commit: { oid: head, file: { oid: createdBlob } },
+        },
+      },
+    });
+  }
+  if (
     addition.path !== path ||
     Buffer.from(addition.contents, "base64").toString().trimEnd() !==
       "# Reviewed"

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, signUp, test } from "./fixtures";
 
 test("owners can start repository authorization without exposing a secret or sending a workspace ID to GitHub", async ({
@@ -60,9 +61,7 @@ test("anonymous document links retain their local destination through sign-in", 
   expect(new URL(page.url()).searchParams.get("next")).toBe(path);
 });
 
-test("a linked draft requires a separate publisher, current diff and explicit approval", async ({
-  page,
-}) => {
+async function githubFixture(page: Page) {
   test.skip(
     process.env.E2E_HOSTED_AUTH === "1" ||
       process.env.E2E_EXTERNAL_SERVER === "1",
@@ -90,9 +89,16 @@ test("a linked draft requires a separate publisher, current diff and explicit ap
     });
   });
 
+  return clients;
+}
+
+test("a linked draft requires a separate publisher, current diff and explicit approval", async ({
+  page,
+}) => {
+  const clients = await githubFixture(page);
   await signUp(page, "Github Owner");
   await page.getByRole("button", { name: "Switch workspace" }).click();
-  await page.getByRole("menuitem", { name: "Import from GitHub" }).click();
+  await page.getByRole("menuitem", { name: "GitHub", exact: true }).click();
   const connect = page.getByRole("button", { name: "Connect GitHub" });
   await connect.click();
   const publisher = page.getByRole("button", { name: "Connect publisher" });
@@ -168,4 +174,56 @@ test("a linked draft requires a separate publisher, current diff and explicit ap
       cookie.name.startsWith("github_"),
     ),
   ).toEqual([]);
+});
+
+test("publish a saved note in a new folder and compare the resulting link", async ({
+  page,
+}) => {
+  await githubFixture(page);
+  await signUp(page, "Note Owner");
+  await page.getByRole("button", { name: "New document" }).first().click();
+  await page.waitForURL(/\/app\/doc\//);
+  const doc = page.url();
+  const editor = page.locator(".tiptap-prose");
+  await expect(editor).toBeEditable({ timeout: 30000 });
+  await editor.fill("My new note");
+  await expect(page.getByText(/Saved \d/)).toBeVisible();
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await page.getByRole("menuitem", { name: "GitHub", exact: true }).click();
+  await page.getByRole("button", { name: "Connect GitHub" }).click();
+  await page.getByRole("button", { name: "Connect publisher" }).click();
+  await page.getByRole("button", { name: "Publish new file" }).click();
+  await page.getByLabel("Workspace note").selectOption(doc.split("/").at(-1)!);
+  const path = page.getByLabel("Markdown file", { exact: true });
+  await page
+    .getByLabel("Repository", { exact: true })
+    .fill("fixtures/handbook");
+  await path.fill("guide.md");
+  const preview = page.getByRole("button", { name: "Preview new file" });
+  await preview.click();
+  await expect(page.getByText(/already exists on GitHub/)).toBeVisible();
+  const commit = page.getByRole("button", { name: "Commit to GitHub" });
+  await expect(commit).toHaveCount(0);
+  await path.fill("notes/summary.md");
+  await preview.click();
+  await expect(page.locator("pre")).toHaveText("My new note");
+  await path.fill("notes/other.md");
+  await expect(commit).toHaveCount(0);
+  await path.fill("notes/summary.md");
+  await preview.click();
+  await page
+    .getByRole("checkbox", { name: /I reviewed the saved Markdown/ })
+    .check();
+  await commit.click();
+  await expect(page.getByText(/Committed to GitHub/)).toBeVisible();
+  await page.getByRole("button", { name: "Import existing" }).click();
+  await page
+    .getByLabel("Repository", { exact: true })
+    .fill("fixtures/handbook");
+  await path.fill("notes/summary.md");
+  await page.getByRole("button", { name: "Import or compare" }).click();
+  await expect(page.getByText("The saved draft matches GitHub.")).toBeVisible();
+  await expect(
+    page.locator('a[href="' + new URL(doc).pathname + '"]'),
+  ).toHaveCount(1);
 });

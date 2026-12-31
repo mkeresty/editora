@@ -414,7 +414,7 @@ function WorkspaceSwitcher({
                 render={<a href={`/app/github?workspaceId=${activeWorkspace.id}`} />}
               >
                 <GitBranchIcon />
-                Import from GitHub
+                GitHub
               </DropdownMenuItem>
             ) : null}
             {onInvite ? (
