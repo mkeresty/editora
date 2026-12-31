@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { document, folder, user, workspaceMember } from "@/db/schema";
+import { recordDocumentVersion } from "@/lib/history/record";
 import { canEdit, isUuid } from "@/lib/workspaces/access";
 
 export type DocumentSummary = {
@@ -91,7 +92,7 @@ type WriteTarget = { kind: "workspace" | "document" | "folder"; id: string };
  * permission or active workspace. Lock the membership until the write commits
  * so a concurrent role change cannot invalidate the authorization check.
  */
-async function withWriteAccess<T>(
+export async function withWriteAccess<T>(
   userId: string,
   target: WriteTarget,
   write: (tx: WriteTransaction, workspaceId: string) => Promise<T>,
@@ -366,8 +367,14 @@ export async function saveDocumentContent(input: {
           updatedAt: new Date(),
         })
         .where(and(eq(document.id, input.documentId), eq(document.workspaceId, workspaceId)))
-        .returning({ id: document.id });
+        .returning({
+          documentId: document.id,
+          title: document.title,
+          contentMd: document.contentMd,
+          updatedBy: document.updatedBy,
+        });
       if (!saved) throw new Error("Document not found");
+      await recordDocumentVersion(tx, saved);
     },
   );
 }
