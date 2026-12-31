@@ -1,58 +1,18 @@
-import { eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
 
-import { documentVersion, user, workspace, workspaceMember } from "@/db/schema";
+import { documentVersion } from "@/db/schema";
+import { workspaceFixture } from "@/lib/workspaces/test-fixture";
 
-const testUrl = process.env.TEST_DATABASE_URL;
-
-describe.skipIf(!testUrl)("document history in PostgreSQL", () => {
-  let database: typeof import("@/db");
+describe.skipIf(!process.env.TEST_DATABASE_URL)("document history in PostgreSQL", () => {
+  const fixture = workspaceFixture();
+  const { owner, editor, viewer, outsider, newDocument } = fixture;
   let docs: typeof import("@/lib/documents/server");
   let history: typeof import("./server");
-  const owner = crypto.randomUUID();
-  const editor = crypto.randomUUID();
-  const viewer = crypto.randomUUID();
-  const outsider = crypto.randomUUID();
-  const ids = [owner, editor, viewer, outsider];
-  const workspaceId = crypto.randomUUID();
-
   beforeAll(async () => {
-    if (!testUrl || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(testUrl).hostname)) {
-      throw new Error("TEST_DATABASE_URL must point at local PostgreSQL");
-    }
-    vi.stubEnv("DATABASE_URL", testUrl);
-    vi.stubEnv("NEXT_PUBLIC_COLLAB_HOST", "");
-    database = await import("@/db");
-    docs = await import("@/lib/documents/server");
+    docs = fixture.docs;
     history = await import("./server");
-    const { db } = database;
-    await db
-      .insert(user)
-      .values(ids.map((id) => ({ id, name: id, email: id + "@example.com" })));
-    await db
-      .insert(workspace)
-      .values({ id: workspaceId, name: "History", slug: workspaceId, createdBy: owner });
-    await db.insert(workspaceMember).values([
-      { userId: owner, workspaceId, role: "owner" },
-      { userId: editor, workspaceId, role: "member" },
-      { userId: viewer, workspaceId, role: "viewer" },
-    ]);
   });
-
-  afterAll(async () => {
-    try {
-      if (database) {
-        await database.db.delete(user).where(inArray(user.id, ids));
-        await database.conn.end();
-      }
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  async function newDocument() {
-    return (await docs.createDocument({ userId: owner, workspaceId, title: "Draft" })).id;
-  }
 
   it("captures the first real draft, throttles autosaves and attributes later changes", async () => {
     const documentId = await newDocument();
@@ -78,7 +38,7 @@ describe.skipIf(!testUrl)("document history in PostgreSQL", () => {
       contentMd: "# First",
     });
 
-    await database.db
+    await fixture.db
       .update(documentVersion)
       .set({ createdAt: sql`now() - interval '6 minutes'` })
       .where(eq(documentVersion.id, versionId));
@@ -143,7 +103,7 @@ describe.skipIf(!testUrl)("document history in PostgreSQL", () => {
 
   it("pages summaries by exclusive version number and validates cursors", async () => {
     const documentId = await newDocument();
-    await database.db.insert(documentVersion).values(
+    await fixture.db.insert(documentVersion).values(
       Array.from({ length: 32 }, (_, i) => ({
         documentId,
         versionNumber: i + 1,
