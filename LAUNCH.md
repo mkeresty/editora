@@ -4,6 +4,31 @@
 
 This is the implementation tracker for the Native repository. The launch discussion calls the product Editorial.sh. The app, production cookie configuration and deployment notes use Editora and editora.sh. Keep the production identity intact until the public host and OAuth configuration are confirmed together.
 
+## Release status
+
+All local P0 implementation gates passed. OPS-2 is the remaining P0 release gate. The branch has not been pushed or deployed. Before moving any existing installation, schedule the [offline upgrade](DEPLOYMENT.md#offline-encryption-upgrade) with the app and room service stopped.
+
+The 32 tickets include 26 completed or locally verified items. Three await a staging environment or approved provider, one is partially implemented and two are open. The original brand and production cookie domain are unchanged. GitHub import and AI suggestions are separately opt-in.
+
+| Remaining work | Current boundary | Evidence needed to close |
+| --- | --- | --- |
+| OPS-2 | Local PostgreSQL, two-browser sessions, a local identity service and a real Hocuspocus process were exercised. | Record the app and room revisions, public origins, valid TLS, verified hosted login and a successful restore from an encrypted backup. |
+| GIT-1A and GIT-2 | Read-only import and diff use mocked provider responses. | Test the GitHub App on an authorized sandbox, then add separately authorized publishing with a final upstream check. |
+| AI-2 and AI-3 | Scoped proposals work with a test adapter. Approved changes go through a human editor. | Verify a real adapter's limits and data policy, then test the separate presence and lifecycle of an agent. |
+| GUEST-1 | Invitations grant workspace membership. Copied document links do not grant access. | Exercise a document-only grant across the page, APIs, discussion, discovery and room service without exposing the rest of the workspace. |
+
+**Operational limits.** Keep unsaved tabs open. Pending edits are held in memory until a durable acknowledgement. Existing room capabilities expire in at most two minutes. Storage checks the writer's current role again before committing. Rich editing can normalize raw HTML. Import preserves the original Markdown in version one.
+
+### Verification evidence
+
+| Local check | Result |
+| --- | --- |
+| Frozen dependencies, route generation, TypeScript, lint and production build | Passed in a clean checkout |
+| Unit, PostgreSQL, WebSocket and simulated integration checks | 485 passed across 45 test files |
+| Chromium against the built app | 27 passed without retries or skips. The strengthened workspace reload check passed three further runs. |
+| PostgreSQL 17 | Migrations through 0008 replayed with no schema drift. The populated upgrade and rotation authenticated 399 protected values with zero plaintext remaining. |
+| External services | Hosted login, TLS termination, provider access, backups and staging deployment remain unverified. |
+
 ## Baseline audit · 2026-12-30 · 8265a12
 
 - Next App Router, Neon Auth, Drizzle migrations, personal provisioning, document and collection CRUD, rich and source Markdown editing, export, shortcuts and a palette exist. The README still describes an earlier foundation build.
@@ -60,7 +85,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 - The active workspace cookie is a preference. Resolve it against memberships and use explicit workspace IDs for creates. Document deep links derive scope from a membership-checked lookup.
 - One Hocuspocus process owns each document UUID. A signed, short-lived room ticket includes identity and write capability. Presence uses that identity. Markdown remains portable at rest. In realtime mode the server alone seeds the default Yjs fragment and commits its Markdown and binary state together. Title writes are separate. Solo body saves invalidate the binary state.
 - The server sends a stateless saved message carrying base64 Y.encodeSnapshot, including deletions, only after durable storage, and save-error on failure. Reconnects retain the local Y.Doc. A failed bootstrap must never become a blank editable document.
-- Integration branch is codex/editorial-launch. The access, workspace and realtime branches use separate Git worktrees. Shared API and editor changes are reviewed at integration. No production migrations, publishing or external messages are part of local verification.
+- Integration branch is codex/editorial-launch. The access, workspace and realtime agents worked in isolated Git worktrees. Their changes were reviewed and integrated on this branch. The temporary worktrees were removed after integration. No production migrations, publishing or external messages are part of local verification.
 
 ### Suggestion interface
 
@@ -90,3 +115,7 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 - 2026-12-30 — Excluded cursor decorations from document comparisons and scoped the title conflict check to its action buttons. All nine focused repeat runs and all 25 production-build browser tests passed with no retries. QA-1 and OPS-1 local gates passed.
 - 2026-12-30 — Assigned three fresh worktrees for AI-1. Integrated migration 0008, provider validation, approval transactions and anchor guards. Eight concurrent reviewers produced one decision. The adapter is disabled until specific workspaces are enabled. The app checks that the owner saw the configured host. No real model requests were sent.
 - 2026-12-30 — Integrated the copyediting workflow and confirmed two passes each of approval and stale dismissal using a loopback HTTPS fixture with a temporary trusted certificate. The adapter rejected extra fields and received only the selected test sentence and task. Approval propagated to both editors and survived reload. The stale proposal never replaced the peer edit. The document store and proposals were verified independently.
+- 2026-12-30 — Repeated frozen installation, schema migration and replay, lint, type checking and production build in a clean checkout with an empty PostgreSQL database and no developer environment file. Added runtime HTTPS enforcement for non-Vercel authentication and a one-year HSTS response policy for the app host. The expanded database, socket and unit test suite passed all 484 tests.
+- 2026-12-30 — Tested rotation on every protected field, including proposals and GitHub source data. The rotated source identity still resolved. The populated database passed the release preflight and reported 399 authenticated values across 191 rows and zero plaintext. The full automated suite reached 485 passing tests across 45 suites.
+- 2026-12-30 — The clean checkout passed all 27 Chromium journeys. Next.js logged two stream cancellations after the final test. A later run passed the HSTS assertion and exposed a premature access check while a modal made the roster inert. The test now waits for the committed removal and a visible roster before requesting another room ticket. All five focused repetitions returned the expected denial.
+- 2026-12-30 — The integrated production build passed all 27 Chromium journeys with no retries or skips, including authenticated storage readiness and the HTTPS header check. The two end-of-run response stream cancellations recurred after the last workspace test. That test now also waits for the reloaded editor to reconnect and show saved text. All three focused runs passed without the cancellations. TypeScript and lint passed again.

@@ -17,7 +17,7 @@ The launch requires a Next.js app, Neon Auth, PostgreSQL and one long-running Ho
 | `PORT` | Room service | Service listen port. Local default is 1999. |
 | `RUN_MIGRATIONS_ON_PREVIEW` | Isolated preview only | Set to `1` only with an independent database, key and auth branch. |
 
-Terminate HTTPS and WSS at the trusted hosting boundary and require TLS on remote upstreams. Restrict database access, enable encrypted volumes, backups and logs, and set retention and recovery controls with the host. The app enforces field encryption independently of the storage provider. Keep real customer data and deployment secrets out of untrusted preview builds.
+Terminate HTTPS and WSS at the trusted hosting boundary and require TLS on remote upstreams. Redirect HTTP to HTTPS at the edge before accepting application traffic. The app sets a one-year HSTS policy for its own host. Remote authentication endpoints must use verified HTTPS at runtime, including outside Vercel. Restrict database access, enable encrypted volumes, backups and logs, and set retention and recovery controls with the host. The app enforces field encryption independently of the storage provider. Keep real customer data and deployment secrets out of untrusted preview builds.
 
 ## Offline encryption upgrade
 
