@@ -69,7 +69,7 @@ function checkBranch(branch: unknown): asserts branch is string {
   );
 }
 
-function checkInput(
+export function checkInput(
   { repository, path, branch }: ImportInput,
   directory: boolean,
 ) {
@@ -190,7 +190,7 @@ async function* list(
   );
 }
 
-async function authorize(get: Get, repository: string) {
+async function authorize(get: Get, repository: string, requireWrite: boolean) {
   const name = repository.toLowerCase();
   const owner = name.split("/")[0];
   for await (const installation of list(
@@ -209,6 +209,16 @@ async function authorize(get: Get, repository: string) {
       )
         continue;
       requireValue(!repo.disabled, ACCESS_ERROR);
+      if (requireWrite) {
+        // A user access token is bounded by both the installation grant
+        // and the authorizing user's rights on this particular repository.
+        requireValue(
+          !repo.archived &&
+            object(installation.permissions).contents === "write" &&
+            object(repo.permissions).push === true,
+          "Check that the publisher and its owner can write this repository.",
+        );
+      }
       return {
         repository: repo.full_name,
         repositoryId: id(repo.id),
@@ -270,12 +280,7 @@ async function lookupPath(
   throw new GitHubImportError(RESPONSE_ERROR);
 }
 
-async function inspectPath(
-  token: string,
-  input: ImportInput,
-  directory = false,
-) {
-  const parts = checkInput(input, directory);
+function githubReader(token: string): Get {
   requireValue(
     typeof token === "string" && /^[!-~]{1,4096}$/.test(token),
     "Reconnect GitHub and try again.",
@@ -296,9 +301,21 @@ async function inspectPath(
     });
     return readResponse(response);
   };
+  return get;
+}
+
+async function inspectPath(
+  token: string,
+  input: ImportInput,
+  directory = false,
+  requireWrite = false,
+) {
+  const parts = checkInput(input, directory);
+  const get = githubReader(token);
   const { repositoryId, repository, defaultBranch } = await authorize(
     get,
     input.repository,
+    requireWrite,
   );
   const branch = input.branch ?? defaultBranch;
   checkBranch(branch);
@@ -316,31 +333,42 @@ async function inspectPath(
 
 // Walk only to the selected subtree before requesting a recursive listing.
 // No sibling directory contents or file bodies are fetched for the browser.
+export async function githubDirectoryTree(
+  token: string,
+  input: DirectoryInput,
+  requireWrite: boolean,
+) {
+  const { repository, branch, directory } = input;
+  const { source, item, get, root } = await inspectPath(
+    token,
+    { repository, branch, path: directory },
+    true,
+    requireWrite,
+  );
+  requireValue(
+    item?.type === "tree" && item.mode === "040000",
+    "Choose an existing GitHub directory without symlinks or submodules.",
+  );
+  const treeSha = sha(item.sha);
+  const tree = await get(root + "/git/trees/" + treeSha + "?recursive=1");
+  requireValue(tree.sha === treeSha && Array.isArray(tree.tree));
+  requireValue(
+    tree.truncated === false,
+    "GitHub did not return a complete listing. Choose a smaller directory.",
+  );
+
+  return { source, entries: tree.tree.map(object) };
+}
+
 export async function listGithubDirectory(
   token: string,
   input: DirectoryInput,
 ) {
   try {
-    const { repository, branch, directory } = input;
-    const { source, item, get, root } = await inspectPath(
-      token,
-      { repository, branch, path: directory },
-      true,
-    );
-    requireValue(
-      item?.type === "tree" && item.mode === "040000",
-      "Choose an existing GitHub directory without symlinks or submodules.",
-    );
-    const treeSha = sha(item.sha);
-    const tree = await get(root + "/git/trees/" + treeSha + "?recursive=1");
-    requireValue(tree.sha === treeSha && Array.isArray(tree.tree));
-    requireValue(
-      tree.truncated === false,
-      "GitHub did not return a complete listing. Choose a smaller directory.",
-    );
+    const { directory } = input;
+    const { source, entries } = await githubDirectoryTree(token, input, false);
     const files = new Set<string>();
-    for (const entry of tree.tree) {
-      const file = object(entry);
+    for (const file of entries) {
       if (
         file.type !== "blob" ||
         (file.mode !== "100644" && file.mode !== "100755")
@@ -396,6 +424,51 @@ export async function inspectNewGithubPath(token: string, input: ImportInput) {
   }
 }
 
+async function readBlob(
+  get: Get,
+  root: string,
+  blobSha: string,
+  filename: string,
+  size?: number,
+) {
+  const blob = await get(root + "/git/blobs/" + blobSha);
+  requireValue(
+    blob.sha === blobSha &&
+      typeof blob.size === "number" &&
+      blob.size <= MAX_MARKDOWN_BYTES &&
+      (size === undefined || size === blob.size) &&
+      blob.encoding === "base64" &&
+      typeof blob.content === "string",
+  );
+  const encoded = blob.content.replace(/[\r\n]/g, "");
+  const bytes = Buffer.from(encoded, "base64");
+  requireValue(
+    bytes.length === blob.size && bytes.toString("base64") === encoded,
+  );
+  const form = new FormData();
+  form.set("file", new File([bytes], filename));
+  const file = await readMarkdownFile(form);
+  if (!file.ok) throw new GitHubImportError(file.error);
+  return file;
+}
+
+// Called with a blob from the authorized immutable tree. No untrusted path
+// is interpolated into the request, and the response must echo the exact SHA.
+export async function readPinnedMarkdown(
+  token: string,
+  repository: string,
+  path: string,
+  blobSha: string,
+) {
+  const parts = checkInput({ repository, path }, false);
+  return readBlob(
+    githubReader(token),
+    "/repos/" + repository,
+    sha(blobSha),
+    parts.at(-1)!,
+  );
+}
+
 export async function readGithubMarkdown(
   token: string,
   input: ImportInput,
@@ -425,20 +498,7 @@ export async function readGithubMarkdown(
     const { size, mode } = item;
     if (forPublish && mode !== "100644")
       throw new GitHubImportError("Publishing executable files is disabled.");
-    const blob = await get(root + "/git/blobs/" + blobSha);
-    requireValue(
-      blob.sha === blobSha &&
-        blob.size === size &&
-        blob.encoding === "base64" &&
-        typeof blob.content === "string",
-    );
-    const encoded = blob.content.replace(/[\r\n]/g, "");
-    const bytes = Buffer.from(encoded, "base64");
-    requireValue(bytes.length === size && bytes.toString("base64") === encoded);
-    const form = new FormData();
-    form.set("file", new File([bytes], parts[parts.length - 1]));
-    const file = await readMarkdownFile(form);
-    if (!file.ok) throw new GitHubImportError(file.error);
+    const file = await readBlob(get, root, blobSha, parts.at(-1)!, size);
     return {
       ...source,
       blobSha,

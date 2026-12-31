@@ -85,7 +85,7 @@ export function openReview(
   }
 }
 
-async function graphql(token: string, query: string, variables: object) {
+export async function graphql(token: string, query: string, variables: object) {
   const response = await fetch("https://api.github.com/graphql", {
     method: "POST",
     cache: "no-store",
@@ -118,6 +118,13 @@ export async function checkBranch(token: string, review: Review) {
     remote.blobSha !== review.blobSha
   )
     throw new GitHubImportError(stale);
+  return resolveGithubRef(token, review);
+}
+
+export async function resolveGithubRef(
+  token: string,
+  review: Pick<Source, "repository" | "repositoryId" | "branch" | "commitSha">,
+) {
   const [owner, name] = review.repository.split("/");
   const data = (await graphql(
     token,
