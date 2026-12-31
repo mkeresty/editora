@@ -26,8 +26,11 @@ export class PendingEdits {
     try {
       const message = JSON.parse(payload);
       if (message?.type === "save-error") return "error";
-      if (message?.type !== "saved" || typeof message.snapshot !== "string") return null;
-      const bytes = Uint8Array.from(atob(message.snapshot), (byte) => byte.charCodeAt(0));
+      if (message?.type !== "saved" || typeof message.snapshot !== "string")
+        return null;
+      const bytes = Uint8Array.from(atob(message.snapshot), (byte) =>
+        byte.charCodeAt(0),
+      );
       const snapshot = Y.decodeSnapshot(bytes);
       if (!Y.snapshotContainsUpdate(snapshot, this.merge())) return null;
       this.updates = [];

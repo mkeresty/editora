@@ -31,9 +31,25 @@ import {
   Share2Icon,
   DownloadIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import {
+  DocumentSaves,
+  sourceAction,
+  type SaveStatus,
+  type SourceDraft,
+} from "./document-saves";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { saveDocumentAction } from "@/features/documents/actions";
 import { useFocusMode } from "@/features/workspace/ui-state";
 import {
@@ -122,12 +138,7 @@ type FormatCommand =
   | "quote"
   | "divider";
 
-type SaveStatus = "saved" | "dirty" | "saving" | "error";
-
-export function DocumentEditor({
-  document: initialDocument,
-  user,
-}: {
+type DocumentEditorProps = {
   document: {
     id: string;
     title: string;
@@ -135,23 +146,79 @@ export function DocumentEditor({
     folderName: string | null;
     authorName: string;
     updatedAt: Date;
+    role: "owner" | "member" | "viewer";
   };
   user: { id: string; name: string };
-}) {
-  const { focused } = useFocusMode();
+};
+
+export function DocumentEditor(props: DocumentEditorProps) {
+  const { document: doc, user } = props;
+  return <Room key={JSON.stringify([doc.id, doc.role, user.id, user.name])} {...props} />;
+}
+
+function Room(props: DocumentEditorProps) {
   const collab = useCollaboration({
-    documentId: initialDocument.id,
-    user,
+    documentId: props.document.id,
+    user: props.user,
+    canEdit: props.document.role !== "viewer",
   });
-  // Solo mode is ready immediately; collaboration waits for the first Yjs
-  // sync so the editor never binds to a half-loaded document.
-  const collabReady = !collab.enabled || collab.ready;
+  // Wait for the server's initial fragment. Never seed or fall back to a
+  // second, independent writer if the room is temporarily unavailable.
+  if (collab.enabled && !collab.ready) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-workspace p-6 text-center text-sm text-muted-foreground">
+        <p role="status">
+          {collab.status === "denied"
+            ? "Could not open this document. Check your sign-in and workspace access."
+            : collab.status === "offline"
+              ? "Could not connect to the document. Retrying automatically…"
+              : "Connecting to the document…"}
+        </p>
+        {collab.status !== "connecting" ? (
+          <Button variant="outline" size="sm" onClick={collab.retry}>Retry connection</Button>
+        ) : null}
+      </div>
+    );
+  }
+  return <ReadyEditor {...props} collab={collab} />;
+}
+
+// A source draft cannot be safely applied while disconnected. Keep it in
+// memory when navigating within the app and recheck its base on return.
+const interruptedDrafts = new Map<string, SourceDraft>();
+
+function ReadyEditor({
+  document: initialDocument,
+  user,
+  collab,
+}: DocumentEditorProps & { collab: ReturnType<typeof useCollaboration> }) {
+  const { focused } = useFocusMode();
+  const collaborative = collab.enabled;
+  const canEdit = !collab.readOnly;
+  const draftKey = JSON.stringify([user.id, initialDocument.id]);
   const [title, setTitle] = useState(initialDocument.title);
-  const [status, setStatus] = useState<SaveStatus>("saved");
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const [viewMode, setViewMode] = useState<"write" | "read">("write");
-  const [isSourceMode, setIsSourceMode] = useState(false);
-  const [markdownDraft, setMarkdownDraft] = useState(initialDocument.contentMd);
+  const [apiStatus, setApiStatus] = useState<SaveStatus>("saved");
+  const [apiSavedAt, setApiSavedAt] = useState<Date | null>(null);
+  const [saves] = useState(() => new DocumentSaves(
+    initialDocument.id, collaborative, saveDocumentAction,
+    (next) => {
+      setApiStatus(next);
+      if (next === "saved") setApiSavedAt(new Date());
+    },
+  ));
+  const [viewMode, setViewMode] = useState<"write" | "read">(canEdit ? "write" : "read");
+  const [restored] = useState(() => canEdit ? interruptedDrafts.get(draftKey) : undefined);
+  const [isSourceMode, setIsSourceMode] = useState(Boolean(restored));
+  const [markdownDraft, setMarkdownDraft] = useState(restored?.value ?? initialDocument.contentMd);
+  const draftRef = useRef<SourceDraft | null>(restored ?? null);
+  const [draftDirty, setDraftDirty] = useState(Boolean(restored));
+  const [conflict, setConflict] = useState(false);
+  const savedAt = apiSavedAt && (!collab.savedAt || apiSavedAt > collab.savedAt)
+    ? apiSavedAt : collab.savedAt;
+  const status: SaveStatus =
+    apiStatus === "error" || collab.saveState === "error" ? "error"
+      : draftDirty || (collab.saveState === "saving" && collab.status !== "live") ? "dirty"
+      : collab.saveState === "saving" ? "saving" : apiStatus;
   const [showLineNumbers, setShowLineNumbers] = useState(false);
   const [copied, setCopied] = useState(false);
   const sourceRef = useRef<MarkdownSourceHandle | null>(null);
@@ -162,24 +229,6 @@ export function DocumentEditor({
   const [scrollProgress, setScrollProgress] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  // onUpdate closes over the editor config, so it reads the mode from a ref.
-  const isSourceModeRef = useRef(false);
-  useEffect(() => {
-    isSourceModeRef.current = isSourceMode;
-  }, [isSourceMode]);
-
-  const latestRef = useRef({
-    documentId: initialDocument.id,
-    title: initialDocument.title,
-    contentMd: initialDocument.contentMd,
-    dirty: false,
-  });
-
-  // In collaboration mode the editor is recreated once the first sync lands:
-  // content then comes from the shared Yjs fragment, never from the stale
-  // server markdown snapshot. The pre-sync instance is never displayed.
-  const collaborative = collab.enabled && collabReady && collab.ydoc !== null;
-
   const editor = useEditor(
     {
       extensions: [
@@ -222,6 +271,7 @@ export function DocumentEditor({
         ? {}
         : { content: initialDocument.contentMd, contentType: "markdown" as const }),
       immediatelyRender: false,
+      editable: canEdit && viewMode === "write" && !isSourceMode,
     editorProps: {
       attributes: {
         class: "tiptap-prose min-h-full outline-none",
@@ -248,7 +298,7 @@ export function DocumentEditor({
         }
 
         const active = editorRef.current;
-        if (!active) return false;
+        if (!active?.isEditable) return false;
 
         event.preventDefault();
         active.commands.insertContent(text, { contentType: "markdown" });
@@ -256,110 +306,80 @@ export function DocumentEditor({
       },
     },
     onUpdate: ({ editor }) => {
-      // While the source view is open the textarea owns the document. The
-      // editor still holds whatever it had on entering source mode, so letting
-      // its updates through here would overwrite the draft with stale content.
-      if (isSourceModeRef.current) return;
+      const draft = draftRef.current;
+      // Normal rich-text edits flow through Yjs without serializing the full
+      // document on every keystroke. Solo mode owns its Markdown autosave.
+      if (collaborative && !draft) return;
       const md = editor.getMarkdown();
-      // Transactions fire for selection-only changes and programmatic updates;
-      // only real content differences count as edits.
-      if (md === latestRef.current.contentMd) return;
-      latestRef.current.contentMd = md;
-      latestRef.current.dirty = true;
-      setStatus("dirty");
+      if (draft) {
+        if (draft.dirty) {
+          if (draft.base !== md) setConflict(true);
+        } else if (draft.base !== md) {
+          draftRef.current = { base: md, value: md, dirty: false };
+          setMarkdownDraft(md);
+        }
+        return;
+      }
+      if (canEdit) saves.edit({ contentMd: md });
     },
-    // Recreate once (solo → collaborative) so the editor binds the synced
-    // Yjs fragment instead of the server markdown snapshot.
-  }, [collabReady]);
+  }, [collab.provider]);
 
   useEffect(() => {
-    editorRef.current = editor ?? null;
+    editorRef.current = editor;
   }, [editor]);
 
-  /**
-   * First-run seeding. A brand-new document has no Yjs state anywhere, so the
-   * first client to arrive promotes the stored Markdown into the fragment.
-   * A short delay plus a CRDT flag (`meta.seeded`) keeps two clients that open
-   * the doc simultaneously from seeding it twice.
-   */
-  const [seedResolved, setSeedResolved] = useState(!collab.enabled);
-  useEffect(() => {
-    if (!collab.enabled || !collab.ydoc || !editor || !collab.ready) return;
-    const meta = collab.ydoc.getMap("meta");
-    const fragment = collab.ydoc.getXmlFragment("default");
-    const timer = setTimeout(() => {
-      if (!meta.get("seeded")) {
-        if (fragment.length === 0 && initialDocument.contentMd.trim() !== "") {
-          editor.commands.setContent(initialDocument.contentMd, {
-            contentType: "markdown",
-          });
-        }
-        meta.set("seeded", true);
-      }
-      setSeedResolved(true);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [collab.enabled, collab.ready, collab.ydoc, editor, initialDocument.contentMd]);
+  const applySource = useCallback(() => {
+    const draft = draftRef.current;
+    const active = editorRef.current;
+    if (!draft?.dirty) return true;
+    if (!active || !canEdit || active.isDestroyed) return false;
+    const decision = sourceAction(draft, active.getMarkdown(), !collaborative || collab.status === "live");
+    if (decision === "conflict") setConflict(true);
+    if (decision !== "apply") return false;
+    active.commands.setContent(draft.value, { contentType: "markdown", emitUpdate: false });
+    draft.base = active.getMarkdown();
+    draft.dirty = false;
+    setDraftDirty(false);
+    // Keep the raw source untouched while typing. The room serializes from
+    // its own state. In solo mode, preserve the exact Markdown the user wrote.
+    if (!collaborative) saves.edit({ contentMd: draft.value });
+    return true;
+  }, [canEdit, collaborative, collab.status, saves]);
 
-  /**
-   * Self-heal for canonical Markdown. The party snapshots only the binary Yjs
-   * state, so after an abrupt disconnect `content_md` can trail the fragment;
-   * the first client to sync writes the converged Markdown back.
-   */
-  useEffect(() => {
-    if (!collab.enabled || !seedResolved || !editor || !collab.ready) return;
-    const md = editor.getMarkdown();
-    if (md === latestRef.current.contentMd) return;
-    latestRef.current.contentMd = md;
-    latestRef.current.dirty = true;
-    setStatus("dirty");
-  }, [collab.enabled, collab.ready, seedResolved, editor]);
-
-  const flushSave = useCallback(async () => {
-    if (!latestRef.current.dirty) return;
-    // Copy the fields by value. Holding onto latestRef.current would alias the
-    // live object, so the post-save comparison below would compare it with
-    // itself and always report "nothing changed".
-    const snapshot = {
-      documentId: latestRef.current.documentId,
-      title: latestRef.current.title,
-      contentMd: latestRef.current.contentMd,
-    };
-    setStatus("saving");
-    try {
-      const result = await saveDocumentAction(snapshot);
-      if (!result.ok) throw new Error(result.error);
-      if (
-        latestRef.current.title === snapshot.title &&
-        latestRef.current.contentMd === snapshot.contentMd
-      ) {
-        latestRef.current.dirty = false;
-        setStatus("saved");
-        setSavedAt(new Date());
-      } else {
-        // The document moved on while the request was in flight; re-arm the
-        // debounce so the newer content still reaches the server.
-        setStatus("dirty");
-      }
-    } catch {
-      setStatus("error");
-    }
-  }, []);
+  const flushSave = useCallback(() => {
+    applySource();
+    return saves.flush();
+  }, [applySource, saves]);
 
   useEffect(() => {
-    if (status !== "dirty") return;
+    if (apiStatus !== "dirty" && !draftDirty) return;
     const timer = setTimeout(flushSave, SAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [status, flushSave]);
+  }, [apiStatus, draftDirty, markdownDraft, flushSave, editor]);
 
-  // Warn before leaving with unsaved changes.
+  // Flush buffered fields before the room is torn down during navigation.
+  const flushRef = useRef(flushSave);
+  useLayoutEffect(() => { flushRef.current = flushSave; }, [flushSave]);
+  useLayoutEffect(() => {
+    interruptedDrafts.delete(draftKey);
+    return () => {
+      void flushRef.current();
+      if (draftRef.current?.dirty) interruptedDrafts.set(draftKey, draftRef.current);
+    };
+  }, [draftKey]);
+
   useEffect(() => {
     function onBeforeUnload(event: BeforeUnloadEvent) {
-      if (latestRef.current.dirty) event.preventDefault();
+      if (saves.dirty || draftRef.current?.dirty) event.preventDefault();
     }
+    function retry() { void saves.flush(); }
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+    window.addEventListener("online", retry);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener("online", retry);
+    };
+  }, [saves]);
 
   // Title compacts as the document scrolls (0 → 1 over ~140px).
   const scrollRaf = useRef(0);
@@ -376,7 +396,10 @@ export function DocumentEditor({
   useEffect(() => () => cancelAnimationFrame(scrollRaf.current), []);
 
   const lastActivity = savedAt ?? initialDocument.updatedAt;
-  const readingTime = readingTimeMinutes(markdownDraft);
+  const readingTime = useEditorState({
+    editor,
+    selector: ({ editor: active }) => active ? readingTimeMinutes(active.getText()) : null,
+  });
 
   // The toolbar is "stuck" once its sentinel scrolls out of view.
   const [isToolbarStuck, setIsToolbarStuck] = useState(false);
@@ -399,7 +422,7 @@ export function DocumentEditor({
 
   const handleCopyAll = useCallback(async () => {
     try {
-      await navigator.clipboard.writeText(latestRef.current.contentMd);
+      await navigator.clipboard.writeText(draftRef.current?.value ?? editorRef.current?.getMarkdown() ?? "");
       setCopied(true);
       clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), 1500);
@@ -527,50 +550,76 @@ export function DocumentEditor({
     [editor, isSourceMode],
   );
 
-  const markDirtyTitle = useCallback((value: string) => {
+  function markDirtyTitle(value: string) {
+    if (!canEdit) return;
     setTitle(value);
-    latestRef.current.title = value;
-    latestRef.current.dirty = true;
-    setStatus("dirty");
-  }, []);
+    saves.edit({ title: value });
+  }
 
   useEffect(() => {
-    editor?.setEditable(viewMode === "write" && !isSourceMode);
-  }, [editor, isSourceMode, viewMode]);
+    editor?.setEditable(canEdit && viewMode === "write" && !isSourceMode, false);
+  }, [canEdit, editor, isSourceMode, viewMode]);
 
-  function applyMarkdownSource() {
-    if (!editor) return;
-    editor.commands.setContent(markdownDraft, { contentType: "markdown" });
-    const normalizedMarkdown = editor.getMarkdown();
-    setMarkdownDraft(normalizedMarkdown);
-    latestRef.current.contentMd = normalizedMarkdown;
+  function leaveSourceMode() {
+    if (!applySource()) {
+      if (collab.status !== "live") toast.error("Reconnect before applying Markdown edits.");
+      return false;
+    }
+    draftRef.current = null;
+    setIsSourceMode(false);
+    return true;
   }
 
   function switchViewMode(mode: "write" | "read") {
-    if (mode === viewMode) return;
-    if (isSourceMode) {
-      applyMarkdownSource();
-      setIsSourceMode(false);
-    }
+    if (mode === viewMode || !canEdit) return;
+    if (isSourceMode && !leaveSourceMode()) return;
     setViewMode(mode);
   }
 
   function toggleSourceMode() {
+    if (!editor || !canEdit) return;
     if (isSourceMode) {
-      applyMarkdownSource();
-      setIsSourceMode(false);
+      leaveSourceMode();
       return;
     }
-    setMarkdownDraft(latestRef.current.contentMd);
+    const md = editor.getMarkdown();
+    draftRef.current = { base: md, value: md, dirty: false };
+    setMarkdownDraft(md);
     setIsSourceMode(true);
   }
 
   function handleMarkdownChange(value: string) {
+    const draft = draftRef.current;
+    if (!draft || !canEdit) return;
+    draft.value = value;
+    draft.dirty = true;
     setMarkdownDraft(value);
-    if (value === latestRef.current.contentMd) return;
-    latestRef.current.contentMd = value;
-    latestRef.current.dirty = true;
-    setStatus("dirty");
+    setDraftDirty(true);
+  }
+
+  async function copyAndLoadShared() {
+    const draft = draftRef.current;
+    if (!draft || !editor) return;
+    try {
+      await navigator.clipboard.writeText(draft.value);
+      const md = editor.getMarkdown();
+      draftRef.current = { base: md, value: md, dirty: false };
+      setMarkdownDraft(md);
+      setDraftDirty(false);
+      setConflict(false);
+      toast.success("Draft copied. Paste your changes into the shared Markdown.");
+    } catch {
+      toast.error("Could not copy. Keep your draft and copy it manually.");
+    }
+  }
+
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/app/doc/${initialDocument.id}`);
+      toast.success("Link copied. Only workspace members can open it.");
+    } catch {
+      toast.error("Could not copy. Share the address in your browser with workspace members.");
+    }
   }
 
   // ⌘/Ctrl+S flushes the pending save.
@@ -587,7 +636,7 @@ export function DocumentEditor({
 
   async function handleExport() {
     await flushSave();
-    const blob = new Blob([latestRef.current.contentMd], {
+    const blob = new Blob([draftRef.current?.value ?? editor?.getMarkdown() ?? initialDocument.contentMd], {
       type: "text/markdown;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
@@ -598,20 +647,25 @@ export function DocumentEditor({
     URL.revokeObjectURL(url);
   }
 
-  // Collaboration only: hold chrome steady while the first Yjs sync lands.
-  // All hooks have run above; the pre-sync editor instance is discarded.
-  if (!collabReady) {
-    return (
-      <div className="flex h-full min-h-0 flex-col bg-workspace">
-        <div className="flex flex-1 items-center justify-center text-xs text-editor-muted-foreground">
-          Connecting to the document…
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-workspace">
+      <AlertDialog open={conflict} onOpenChange={setConflict}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>The shared document changed</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your Markdown draft is still here. Copy it before loading the latest version,
+              then paste the changes you want to keep.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep draft</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void copyAndLoadShared()}>
+              Copy draft and load latest
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {/* Left padding reserves the gutter for the shell's sidebar toggle.
           Hidden entirely in focus mode — the document is the only chrome. */}
       {!focused ? (
@@ -624,9 +678,14 @@ export function DocumentEditor({
           <span className="truncate leading-tight">{title || "Untitled"}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <SaveStatusIndicator status={status} savedAt={savedAt} />
+          {canEdit ? (
+            <SaveStatusIndicator status={status} savedAt={savedAt} />
+          ) : <span>View only</span>}
+          {apiStatus === "error" && canEdit ? (
+            <Button variant="outline" size="xs" onClick={() => void flushSave()}>Retry save</Button>
+          ) : null}
           {collab.enabled ? (
-            <PresenceStack peers={collab.peers} status={collab.status} />
+            <PresenceStack peers={collab.peers} status={collab.status} retry={collab.retry} />
           ) : null}
           <Button
             variant="outline"
@@ -641,12 +700,14 @@ export function DocumentEditor({
           <Button
             variant="outline"
             size="sm"
-            className="hidden rounded-[7px] border-editor-control-border bg-editor-control px-2.5 py-[7px] text-xs font-semibold text-foreground hover:bg-secondary sm:inline-flex"
+            title="Copy a link for workspace members"
+            aria-label="Share"
+            onClick={() => void share()}
           >
             <Share2Icon data-icon="inline-start" />
-            Share
+            <span className="hidden sm:inline">Share</span>
           </Button>
-          <ToggleGroup
+          {canEdit ? <ToggleGroup
             value={[viewMode]}
             onValueChange={(values) =>
               switchViewMode((values[0] as "write" | "read") ?? "write")
@@ -670,7 +731,7 @@ export function DocumentEditor({
             >
               Read
             </ToggleGroupItem>
-          </ToggleGroup>
+          </ToggleGroup> : null}
         </div>
       </header>
       ) : null}
@@ -689,7 +750,7 @@ export function DocumentEditor({
             value={title}
             onChange={(event) => markDirtyTitle(event.target.value)}
             onBlur={() => void flushSave()}
-            readOnly={viewMode === "read"}
+            readOnly={!canEdit || viewMode === "read"}
             placeholder="Untitled"
             aria-label="Document title"
             style={{ fontSize: `${2.6875 - 0.95 * scrollProgress}rem` }}
@@ -709,7 +770,7 @@ export function DocumentEditor({
               </>
             ) : null}
           </div>
-          {editor && viewMode === "write" ? (
+          {editor && canEdit && viewMode === "write" ? (
             <>
               <div ref={toolbarSentinelRef} aria-hidden className="h-px" />
               <Toolbar
@@ -759,7 +820,9 @@ export function DocumentEditor({
 function PresenceStack({
   peers,
   status,
+  retry,
 }: {
+  retry: () => void;
   peers: CollabPeer[];
   status: CollabStatus;
 }) {
@@ -796,13 +859,16 @@ function PresenceStack({
           ) : null}
         </AvatarGroup>
       ) : null}
-      {status === "offline" ? (
+      {status !== "live" ? (
         <span
           className="inline-flex items-center gap-1.5 text-xs text-editor-muted-foreground"
           role="status"
         >
           <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/50" />
-          Offline — edits sync when reconnected
+          {status === "denied" ? "Access unavailable" : status === "offline" ? "Offline" : "Reconnecting…"}
+          {status !== "connecting" ? (
+            <Button variant="outline" size="xs" onClick={retry}>Retry connection</Button>
+          ) : null}
         </span>
       ) : null}
     </div>
@@ -820,7 +886,7 @@ function SaveStatusIndicator({
     status === "saving"
       ? "Saving…"
       : status === "error"
-        ? "Save failed — retrying on next edit"
+        ? "Save failed"
         : status === "dirty"
           ? "Unsaved changes"
           : savedAt

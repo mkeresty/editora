@@ -11,7 +11,8 @@ import * as Y from "yjs";
 import { PendingEdits } from "./pending-edits";
 import { presenceColor } from "./presence";
 
-export type CollabStatus = "disabled" | "connecting" | "live" | "offline" | "denied";
+export type CollabStatus =
+  "disabled" | "connecting" | "live" | "offline" | "denied";
 
 export type CollabPeer = {
   clientId: number;
@@ -31,12 +32,20 @@ export function useCollaboration(input: {
   user: { id: string; name: string };
   canEdit: boolean;
 }) {
-  const { documentId, user: { id, name }, canEdit } = input;
+  const {
+    documentId,
+    user: { id, name },
+    canEdit,
+  } = input;
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
-  const [status, setStatus] = useState<CollabStatus>(HOST ? "connecting" : "disabled");
+  const [status, setStatus] = useState<CollabStatus>(
+    HOST ? "connecting" : "disabled",
+  );
   const [readOnly, setReadOnly] = useState(!canEdit);
   const [peers, setPeers] = useState<CollabPeer[]>([]);
-  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">(
+    "saved",
+  );
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const reconnect = useRef<() => void>(() => {});
   const retry = useCallback(() => reconnect.current(), []);
@@ -55,7 +64,11 @@ export function useCollaboration(input: {
       interrupted.delete(key);
     }
     const awareness = new Awareness(doc);
-    awareness.setLocalStateField("user", { id, name, color: presenceColor(id) });
+    awareness.setLocalStateField("user", {
+      id,
+      name,
+      color: presenceColor(id),
+    });
 
     let disposed = false;
     let denied = false;
@@ -115,7 +128,8 @@ export function useCollaboration(input: {
           throw new Error("Ticket request failed");
         }
         const { ticket } = await response.json();
-        if (typeof ticket !== "string" || !ticket) throw new Error("Invalid ticket");
+        if (typeof ticket !== "string" || !ticket)
+          throw new Error("Invalid ticket");
         return ticket;
       },
       onAuthenticationFailed: disconnect,
@@ -155,7 +169,8 @@ export function useCollaboration(input: {
       const next = new Map<string, CollabPeer>();
       for (const [clientId, state] of awareness.getStates()) {
         const peer = state?.user;
-        if (typeof peer?.id !== "string" || typeof peer.name !== "string") continue;
+        if (typeof peer?.id !== "string" || typeof peer.name !== "string")
+          continue;
         next.set(peer.id, {
           clientId,
           id: peer.id,
