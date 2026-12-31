@@ -477,7 +477,25 @@ test("automatic sync imports a folder, commits edits and pulls external changes 
     page.getByText("GitHub auto-sync enabled", { exact: true }),
   ).toBeVisible();
   await expect(page.locator(".tiptap-prose h1")).toHaveText("Starting point");
-  await expect(page.locator(".tiptap-prose")).toBeEditable();
+  const editor = page.locator(".tiptap-prose");
+  await expect(editor).toBeEditable();
+  // Merely focusing the imported list must not append an empty paragraph,
+  // which would turn its final newline into a change and trigger a commit.
+  await editor.locator("li").click();
+  await expect(editor.locator(":scope > :last-child")).toHaveJSProperty(
+    "tagName",
+    "UL",
+  );
+  const list = await editor.locator("ul").boundingBox();
+  if (!list) throw Error("Missing imported list");
+  await page.mouse.click(list.x + 10, list.y + list.height + 40);
+  await editor.press("Enter");
+  await editor.press("Enter");
+  await page.keyboard.insertText("After the list");
+  await expect(editor.locator("li")).toHaveText("Tea in Uji");
+  await expect(editor.locator(":scope > p").first()).toHaveText(
+    "After the list",
+  );
   await page.getByRole("button", { name: "Markdown source" }).click();
   await page.getByLabel("Document markdown source").fill("# Sent from Editora");
   await expect(page.getByText(/Saved \d/)).toBeVisible();
@@ -495,6 +513,11 @@ test("automatic sync imports a folder, commits edits and pulls external changes 
   await expect(page.locator(".tiptap-prose h1")).toHaveText(
     "Changed on GitHub",
   );
+  await editor.locator("pre[data-markdown-block]").click();
+  await editor.press("ControlOrMeta+Enter");
+  await page.keyboard.insertText("After the table");
+  await expect(editor.locator(":scope > p")).toHaveText("After the table");
+  await expect(page.getByText(/Saved \d/)).toBeVisible();
   await page.goto(github);
   await stop.click();
   await expect(stop).toHaveCount(0);

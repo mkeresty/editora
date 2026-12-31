@@ -32,7 +32,7 @@ function syncFile(path, text) {
   return { path, text, sha };
 }
 const initialSyncFiles = () => [
-  syncFile("intro.md", "# Starting point"),
+  syncFile("intro.md", "# Starting point\n\n- Tea in Uji\n"),
   syncFile("setup.md", "# Setup"),
 ];
 let synced = initialSyncFiles();
@@ -269,7 +269,10 @@ globalThis.fetch = async function (input, options) {
     const committed = head;
     // Only a successful, head-pinned Editora write triggers an independent
     // follow-up commit from a GitHub contributor in this fixture.
-    synced[1] = syncFile("setup.md", "# Changed on GitHub");
+    synced[1] = syncFile(
+      "setup.md",
+      "# Changed on GitHub\n\n| Stop |\n| --- |\n| Kyoto |\n",
+    );
     synced.push(syncFile("added.md", "# Added on GitHub"));
     head = "f".repeat(40);
     return Response.json({
