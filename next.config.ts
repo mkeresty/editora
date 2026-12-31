@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
     return [
       "/app/:path*",
       "/join/:path*",
+      "/join/:path*",
       "/api/:path*",
       "/auth/:path*",
       "/sign-in",
@@ -21,7 +22,10 @@ const nextConfig: NextConfig = {
       source,
       headers: [
         { key: "Cache-Control", value: "private, no-store, max-age=0" },
-        { key: "Referrer-Policy", value: "no-referrer" },
+        {
+          key: "Referrer-Policy",
+          value: source === "/app/:path*" ? "same-origin" : "no-referrer",
+        },
       ],
     }));
   },

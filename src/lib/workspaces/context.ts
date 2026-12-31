@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { db } from "@/db";
 import { resolveApplicationProfile } from "@/lib/auth/profile";
+import { githubConfigured } from "@/lib/github/auth";
 import { getAuth } from "@/lib/auth/server";
 import {
   getDocumentWorkspaceId,
@@ -54,7 +55,7 @@ export async function getWorkspaceShell(documentId?: string) {
   );
   if (!activeWorkspace) notFound();
   const tree = await listWorkspaceTree(userId, activeWorkspace.id);
-  return { user, workspaces, activeWorkspace, ...tree };
+  return { user, workspaces, activeWorkspace, ...tree, githubEnabled: activeWorkspace.role === "owner" && githubConfigured() };
 }
 
 /** Only called by actions after confirming membership or redeeming an invite. */

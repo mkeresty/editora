@@ -2,10 +2,12 @@
 
 import {
   ChevronsUpDownIcon,
+  GitBranchIcon,
   LogOutIcon,
   SearchIcon,
   UserPlusIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -98,6 +100,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 }
 
 export function AppShell({
+  githubEnabled,
   activeWorkspace,
   user,
   workspaces,
@@ -106,6 +109,7 @@ export function AppShell({
   children,
 }: {
   user: ShellUser;
+  githubEnabled: boolean;
   activeWorkspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   folders: TreeFolder[];
@@ -137,6 +141,7 @@ export function AppShell({
       <Sidebar collapsible="icon">
         <SidebarHeader className="px-[14px] pt-5 pb-0 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-4">
           <WorkspaceSwitcher
+            githubEnabled={githubEnabled}
             activeWorkspace={activeWorkspace}
             workspaces={workspaces}
             onInvite={onInvite}
@@ -348,6 +353,7 @@ function ExitFocusButton() {
 }
 
 function WorkspaceSwitcher({
+  githubEnabled,
   activeWorkspace,
   workspaces,
   onInvite,
@@ -357,6 +363,7 @@ function WorkspaceSwitcher({
   activeWorkspace: WorkspaceSummary;
   workspaces: WorkspaceSummary[];
   onInvite?: () => void;
+  githubEnabled: boolean;
   onSelect: (id: string) => void;
   switching: boolean;
 }) {
@@ -403,6 +410,14 @@ function WorkspaceSwitcher({
           <DropdownMenuGroup>
             <DropdownMenuSeparator />
             <ImportMarkdown workspaceId={activeWorkspace.id} />
+            {githubEnabled ? (
+              <DropdownMenuItem
+                render={<Link href={`/app/github?workspaceId=${activeWorkspace.id}`} />}
+              >
+                <GitBranchIcon />
+                Import from GitHub
+              </DropdownMenuItem>
+            ) : null}
             {onInvite ? (
               <DropdownMenuItem onClick={onInvite}>
                 <UserPlusIcon />

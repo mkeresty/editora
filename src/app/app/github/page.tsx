@@ -1,0 +1,80 @@
+import { GitBranchIcon } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field";
+import { disconnectGithub } from "@/features/github/actions";
+import { GithubImportForm } from "@/features/github/import-form";
+import { githubConfigured, getGithubToken } from "@/lib/github/auth";
+import { getWorkspaceContext } from "@/lib/workspaces/context";
+
+export default async function GithubPage({
+  searchParams,
+}: PageProps<"/app/github">) {
+  if (!githubConfigured()) notFound();
+  const { userId, workspaces } = await getWorkspaceContext();
+  const { workspaceId, error } = await searchParams;
+  const workspace = workspaces.find(
+    (item) => item.id === workspaceId && item.role === "owner",
+  );
+  if (!workspace && (workspaceId || error !== "authorization")) notFound();
+  const connected =
+    workspace && Boolean(await getGithubToken(userId, workspace.id));
+  return (
+    <main className="h-svh overflow-y-auto bg-workspace">
+      <div className="mx-auto flex max-w-lg flex-col gap-6 px-6 py-12">
+        <Link
+          href="/app"
+          className="text-sm text-muted-foreground hover:underline"
+        >
+          Back to workspace
+        </Link>
+        <div className="space-y-3">
+          <GitBranchIcon className="size-6" />
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">
+            Import from GitHub
+          </h1>
+          {workspace && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Everyone in <strong>{workspace.name}</strong> will be able to read
+              the imported copy, including people without repository access.
+              Edits stay in this workspace. Importing the same file again shows
+              a comparison.
+            </p>
+          )}
+        </div>
+        {error === "authorization" && (
+          <FieldError>
+            GitHub authorization failed or expired. Start again from your
+            workspace.
+          </FieldError>
+        )}
+        {workspace &&
+          (connected ? (
+            <>
+              <GithubImportForm workspaceId={workspace.id} />
+              <form action={disconnectGithub}>
+                <Button variant="outline" type="submit">
+                  End GitHub session
+                </Button>
+              </form>
+            </>
+          ) : (
+            <form
+              action="/api/github/connect"
+              method="post"
+              className="space-y-4"
+            >
+              <p className="text-sm">
+                Install the GitHub App on the repository first. Authorize read
+                access for this browser session for up to 30 minutes.
+              </p>
+              <input type="hidden" name="workspaceId" value={workspace.id} />
+              <Button type="submit">Connect GitHub</Button>
+            </form>
+          ))}
+      </div>
+    </main>
+  );
+}
