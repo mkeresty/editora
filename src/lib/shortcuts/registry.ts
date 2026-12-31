@@ -68,6 +68,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     keys: { mod: true, key: "/" },
     allowInInput: true,
   },
+  command("General", "feedback", "Send feedback", ":fb"),
   {
     id: "toggleSidebar",
     label: "Toggle sidebar",

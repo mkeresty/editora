@@ -19,6 +19,7 @@ import {
   FolderInput,
   Trash2,
   MessageSquare,
+  MessageSquarePlus,
   Bold,
   Italic,
   Strikethrough,
@@ -71,6 +72,7 @@ type Props = {
   writable: boolean;
   githubEnabled: boolean;
   emailVerified: boolean;
+  onFeedback: () => void;
   onShowHelp: () => void;
   onHome: () => void;
   documents: PaletteDocument[];
@@ -89,6 +91,7 @@ const actionIcons: Record<string, typeof FilesIcon> = {
   moveDocument: FolderInput,
   deleteDocument: Trash2,
   comments: MessageSquare,
+  feedback: MessageSquarePlus,
   editorBold: Bold,
   editorItalic: Italic,
   editorStrike: Strikethrough,
@@ -140,6 +143,7 @@ const aliases: Record<string, string[]> = {
   invite: ["invite people"],
   exportMarkdown: ["download .md"],
   github: ["repository", "sync"],
+  feedback: ["report a bug", "feature request", "contact support", "suggestion"],
   shortcutsHelp: ["hotkeys", "key bindings"],
 };
 
@@ -203,6 +207,7 @@ export function CommandPalette({
   onInvite,
   onHome,
   documents,
+  onFeedback,
   onShowHelp,
 }: Props) {
   const router = useRouter();
@@ -240,6 +245,7 @@ export function CommandPalette({
   const actions: Record<string, Action | undefined> = {
     palette: () => open("all"),
     quickOpen: () => open("documents"),
+    feedback: onFeedback,
     shortcutsHelp: onShowHelp,
     verifyEmail: emailVerified ? undefined : () => router.push("/verify-email"),
     home: onHome,

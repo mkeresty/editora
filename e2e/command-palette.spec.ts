@@ -162,3 +162,63 @@ pageErrorTest(
     ).toBeLessThanOrEqual(375);
   },
 );
+
+pageErrorTest(
+  "feedback opens from the sidebar and quick menu without sending private data",
+  async ({ page }) => {
+    await signUp(page, "feedback");
+    const feedback = page.getByRole("dialog", { name: "Send feedback" });
+    const trigger = page.getByRole("button", { name: "Send feedback" });
+    await trigger.click();
+    await expect(feedback).toBeVisible();
+    const mail = feedback.getByRole("link", { name: "Open email app" });
+    await expect(mail).toHaveAttribute(
+      "href",
+      "mailto:hello@editora.sh?subject=Editora%20feedback",
+    );
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    await feedback.getByRole("button", { name: "Copy address" }).click();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-copied",
+      "hello@editora.sh",
+    );
+    await page.keyboard.press("Escape");
+    await expect(feedback).toBeHidden();
+
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByPlaceholder("Type a command or search…");
+    await search.fill("report a bug");
+    await expect(
+      page.getByRole("option", { name: /Send feedback/ }),
+    ).toBeVisible();
+    await search.fill(":fb");
+    await search.press("Enter");
+    await expect(feedback).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.getByRole("button", { name: /Toggle sidebar/ }).click();
+    await trigger.click();
+    await expect(feedback).toBeVisible();
+    await expect(feedback.getByText("hello@editora.sh")).toBeVisible();
+    await expect(mail).toBeInViewport();
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", { value: undefined }),
+    );
+    await feedback.getByRole("button", { name: "Copy address" }).click();
+    await expect(
+      page.getByText("Select the email address and copy it manually."),
+    ).toBeVisible();
+    await feedback.getByRole("button", { name: "Close" }).click();
+    await expect(feedback).toBeHidden();
+  },
+);

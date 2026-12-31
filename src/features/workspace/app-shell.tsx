@@ -4,6 +4,7 @@ import {
   ChevronsUpDownIcon,
   GitBranchIcon,
   LogOutIcon,
+  MessageSquarePlusIcon,
   SearchIcon,
   UserPlusIcon,
 } from "lucide-react";
@@ -62,6 +63,7 @@ import {
 } from "@/features/command-palette/command-palette-provider";
 import { CommandPalette } from "@/features/command-palette/command-palette";
 import { MentionsInbox } from "@/features/notifications/mentions-inbox";
+import { FeedbackDialog } from "@/features/workspace/feedback-dialog";
 import { InviteDialog } from "@/features/workspace/invite-dialog";
 import { ShortcutsHelpDialog } from "@/features/command-palette/shortcuts-help-dialog";
 import { FocusModeProvider, useFocusMode } from "@/features/workspace/ui-state";
@@ -115,6 +117,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const { focused } = useFocusMode();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [switching, startSwitch] = useTransition();
@@ -178,6 +181,20 @@ export function AppShell({
                 </span>
               </a>
             )}
+            <SidebarMenuButton
+              size="sm"
+              type="button"
+              tooltip="Send feedback"
+              aria-label="Send feedback"
+              aria-haspopup="dialog"
+              className="px-1 text-sidebar-foreground/75 group-data-[collapsible=icon]:justify-center"
+              onClick={() => setFeedbackOpen(true)}
+            >
+              <MessageSquarePlusIcon />
+              <span className="group-data-[collapsible=icon]:hidden">
+                Send feedback
+              </span>
+            </SidebarMenuButton>
             <QuickMenuHint />
           </div>
           <div className="mx-[14px] h-px bg-sidebar-border group-data-[collapsible=icon]:mx-2" />
@@ -213,6 +230,7 @@ export function AppShell({
       <CommandPalette
         emailVerified={user.emailVerified}
         githubEnabled={githubEnabled}
+        onFeedback={() => setFeedbackOpen(true)}
         onShowHelp={() => setHelpOpen(true)}
         documents={documents}
         workspaceId={activeWorkspace.id}
@@ -220,6 +238,7 @@ export function AppShell({
         onHome={() => selectWorkspace(activeWorkspace.id)}
         onInvite={onInvite}
       />
+      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
       <ShortcutsHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
       {onInvite ? (
         <InviteDialog
