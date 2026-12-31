@@ -201,6 +201,7 @@ export function DraftRecovery({
       {draft && (
         <>
           <Button
+            data-command="recoverDraft"
             size="xs"
             variant="outline"
             onClick={() => {

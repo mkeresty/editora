@@ -69,6 +69,7 @@ export function ShareDialog({
     <Button
       variant="outline"
       size="sm"
+      data-command="share"
       aria-label="Share"
       title={owner ? "Share document" : "Copy a link for workspace members"}
       onClick={owner ? undefined : () => void copy("/app/doc/" + documentId)}

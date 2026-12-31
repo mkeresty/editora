@@ -216,11 +216,13 @@ export function useFormatCommands(
 }
 
 function ToolbarButton({
+  command,
   active,
   onClick,
   label,
   children,
 }: {
+  command: string;
   active?: boolean;
   onClick: () => void;
   label: string;
@@ -230,6 +232,7 @@ function ToolbarButton({
     <Button
       variant="ghost"
       size="icon-xs"
+      data-command={command}
       aria-label={label}
       title={label}
       aria-pressed={active}
@@ -313,6 +316,7 @@ export function Toolbar({
       )}
     >
       <ToolbarButton
+        command="editorBold"
         label={`Bold (${formatShortcut("editorBold")})`}
         active={!isSourceMode && state.bold}
         onClick={() => onCommand("bold")}
@@ -320,6 +324,7 @@ export function Toolbar({
         <BoldIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorItalic"
         label={`Italic (${formatShortcut("editorItalic")})`}
         active={!isSourceMode && state.italic}
         onClick={() => onCommand("italic")}
@@ -327,6 +332,7 @@ export function Toolbar({
         <ItalicIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorStrike"
         label={`Strikethrough (${formatShortcut("editorStrike")})`}
         active={!isSourceMode && state.strike}
         onClick={() => onCommand("strike")}
@@ -334,6 +340,7 @@ export function Toolbar({
         <StrikethroughIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorCode"
         label={`Inline code (${formatShortcut("editorCode")})`}
         active={!isSourceMode && state.code}
         onClick={() => onCommand("code")}
@@ -341,6 +348,7 @@ export function Toolbar({
         <CodeIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorCodeBlock"
         label="Code block"
         active={!isSourceMode && state.codeBlock}
         onClick={() => onCommand("codeBlock")}
@@ -365,6 +373,7 @@ export function Toolbar({
       />
 
       <ToolbarButton
+        command="editorBulletList"
         label={`Bullet list (${formatShortcut("editorBulletList")})`}
         active={!isSourceMode && state.bulletList}
         onClick={() => onCommand("bullet")}
@@ -372,6 +381,7 @@ export function Toolbar({
         <ListIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorOrderedList"
         label={`Numbered list (${formatShortcut("editorOrderedList")})`}
         active={!isSourceMode && state.orderedList}
         onClick={() => onCommand("ordered")}
@@ -379,6 +389,7 @@ export function Toolbar({
         <ListOrderedIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorTaskList"
         label="Checklist"
         active={!isSourceMode && state.taskList}
         onClick={() => onCommand("task")}
@@ -386,13 +397,18 @@ export function Toolbar({
         <ListTodoIcon />
       </ToolbarButton>
       <ToolbarButton
+        command="editorQuote"
         label="Quote"
         active={!isSourceMode && state.blockquote}
         onClick={() => onCommand("quote")}
       >
         <QuoteIcon />
       </ToolbarButton>
-      <ToolbarButton label="Divider" onClick={() => onCommand("divider")}>
+      <ToolbarButton
+        command="editorDivider"
+        label="Divider"
+        onClick={() => onCommand("divider")}
+      >
         <MinusIcon />
       </ToolbarButton>
 
@@ -410,6 +426,7 @@ export function Toolbar({
       />
 
       <ToolbarButton
+        command="editorSource"
         label="Markdown source"
         active={isSourceMode}
         onClick={onToggleSourceMode}
@@ -419,6 +436,7 @@ export function Toolbar({
       {/* Line numbers only mean anything while the source is showing. */}
       {isSourceMode ? (
         <ToolbarButton
+          command="editorLineNumbers"
           label="Line numbers"
           active={showLineNumbers}
           onClick={onToggleLineNumbers}
@@ -427,6 +445,7 @@ export function Toolbar({
         </ToolbarButton>
       ) : null}
       <ToolbarButton
+        command="editorCopy"
         label={copied ? "Copied" : "Copy all text"}
         onClick={onCopyAll}
       >
@@ -468,6 +487,7 @@ function HeadingMenu({
           <Button
             variant="ghost"
             size="icon-xs"
+            data-command="editorHeading"
             aria-label="Heading level"
             title="Heading level"
             className={cn(
@@ -527,6 +547,7 @@ function LinkPopover({
           <Button
             variant="ghost"
             size="icon-sm"
+            data-command="editorLink"
             aria-label="Edit link"
             title="Edit link"
             className={cn(active && "bg-accent text-accent-foreground")}

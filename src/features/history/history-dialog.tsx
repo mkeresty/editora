@@ -70,6 +70,7 @@ export function HistoryDialog(props: HistoryProps) {
           <Button
             variant="outline"
             size="icon-sm"
+            data-command="history"
             aria-label="Version history"
             title="Version history"
           />

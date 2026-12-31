@@ -103,7 +103,7 @@ function Room(props: DocumentEditorProps) {
               : "Connecting to the document…"}
         </p>
         {collab.status !== "connecting" ? (
-          <Button variant="outline" size="sm" onClick={collab.retry}>Retry connection</Button>
+          <Button variant="outline" size="sm" data-command="retryConnection" onClick={collab.retry}>Retry connection</Button>
         ) : null}
       </div>
     );
@@ -465,6 +465,34 @@ function ReadyEditor({
     }
   }
 
+  useEffect(() => {
+    if (!canEdit || !editor || viewMode !== "write") return;
+    const onEditorAction = (event: Event) => {
+      if (editor.isDestroyed) return;
+      const id = (event as CustomEvent<string>).detail;
+      if (id === "save") {
+        void flushSave();
+        return;
+      }
+      const level = ["editorParagraph", "editorHeading1", "editorHeading2", "editorHeading3", "editorHeading4"].indexOf(id);
+      if (level !== -1) {
+        applyHeading(level);
+        return;
+      }
+      if (id !== "editorUndo" && id !== "editorRedo") return;
+      const action = id === "editorUndo" ? "undo" : "redo";
+      if (isSourceMode) {
+        sourceRef.current?.history(action);
+      } else if (editor.isEditable) {
+        // Tiptap routes these to the collaborative undo manager when connected.
+        editor.view.focus();
+        editor.commands[action]();
+      }
+    };
+    window.addEventListener("editora:editor-action", onEditorAction);
+    return () => window.removeEventListener("editora:editor-action", onEditorAction);
+  }, [applyHeading, canEdit, editor, flushSave, isSourceMode, viewMode]);
+
   // ⌘/Ctrl+S flushes the pending save.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -544,6 +572,7 @@ function ReadyEditor({
           <Button
             variant="outline"
             size="icon-sm"
+            data-command="exportMarkdown"
             aria-label="Export .md"
             title="Download as Markdown (.md)"
             onClick={() => void handleExport()}
@@ -582,6 +611,7 @@ function ReadyEditor({
           >
             <ToggleGroupItem
               value="write"
+              data-command="writeMode"
               aria-label="Write mode"
               title="Write mode"
               className="rounded-md border-0 px-2 py-[7px] text-xs text-editor-muted-foreground aria-pressed:bg-accent aria-pressed:font-bold aria-pressed:text-accent-foreground"
@@ -590,6 +620,7 @@ function ReadyEditor({
             </ToggleGroupItem>
             <ToggleGroupItem
               value="read"
+              data-command="readMode"
               aria-label="Read mode"
               title="Read mode"
               className="rounded-md border-0 px-2 py-[7px] text-xs text-editor-muted-foreground aria-pressed:bg-accent aria-pressed:font-bold aria-pressed:text-accent-foreground"
@@ -662,6 +693,7 @@ function ReadyEditor({
             onBlur={() => void flushSave()}
             readOnly={!canEdit || viewMode === "read"}
             placeholder="Untitled"
+            data-command={canEdit && viewMode === "write" ? "renameDocument" : undefined}
             aria-label="Document title"
             style={{ fontSize: `${2.6875 - 0.95 * scrollProgress}rem` }}
             className="mb-2 block w-full bg-transparent font-heading leading-[1.35] font-medium tracking-[-0.045em] text-editor-foreground outline-none transition-[font-size] duration-75 ease-out placeholder:text-muted-foreground/60"
@@ -798,7 +830,7 @@ function PresenceStack({
           <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/50" />
           {status === "denied" ? "Access unavailable" : status === "offline" ? "Offline" : "Reconnecting…"}
           {status !== "connecting" ? (
-            <Button variant="outline" size="xs" onClick={retry}>Retry connection</Button>
+            <Button variant="outline" size="xs" data-command="retryConnection" onClick={retry}>Retry connection</Button>
           ) : null}
         </span>
       ) : null}

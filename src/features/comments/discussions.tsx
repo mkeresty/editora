@@ -378,6 +378,7 @@ export function Discussions({
             variant="outline"
             size="sm"
             title="Comment on the document or a passage"
+            data-command="comments"
             aria-label="Comments"
             onMouseDown={(event) => {
               // Preserve the editor selection until the sheet captures it.

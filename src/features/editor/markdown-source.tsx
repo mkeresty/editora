@@ -56,6 +56,7 @@ const KIND_CLASS: Record<TokenKind, string> = {
 
 /** Lets the toolbar drive the textarea without owning its selection state. */
 export type MarkdownSourceHandle = {
+  history: (action: "undo" | "redo") => void;
   apply: (
     transform: (value: string, start: number, end: number) => Edit,
   ) => void;
@@ -139,6 +140,12 @@ export function MarkdownSource({
   useImperativeHandle(
     handleRef,
     () => ({
+      history: (action) => {
+        const el = textareaRef.current;
+        if (!el || readOnly) return;
+        el.focus();
+        if (document.activeElement === el) document.execCommand(action);
+      },
       apply: (transform) => {
         const el = textareaRef.current;
         if (!el || readOnly) return;
