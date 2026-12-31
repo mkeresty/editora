@@ -2,6 +2,17 @@
 
 Collaborative Markdown workspace for developers. Google Docs for technical knowledge, Markdown as the canonical format.
 
+## Current launch implementation
+
+Use [LAUNCH.md](LAUNCH.md) for ticket status. The product model and Git schema sketches below describe the longer-term direction. The live schema in `src/db/schema.ts` and [deployment runbook](DEPLOYMENT.md) describe the current release.
+
+- Owners can grant editing or viewing rights, rotate invitation links, change roles and remove members. Grants cover a workspace. Document links require existing access. A server-authorized workspace ID determines all reads and writes.
+- Each open document has one Hocuspocus authority. A short-lived signed grant identifies the document, identity and role capability. Renewal checks membership. The room service seeds Yjs once, persists Markdown and the corresponding binary snapshot atomically against a revision, and acknowledges the exact committed snapshot including deletions. Clients preserve offline edits in memory. Titles use a separate expected-value check. Source conflicts require an explicit decision.
+- Current Markdown is portable after authorized decryption. The application encrypts hosted content with AES-256-GCM before writes, binds the column context as authenticated data and derives separate keyed digests for exact lookups. Queryable IDs and access metadata scope reads. Search decodes membership-filtered batches of 16 on the server and returns at most 20 matches. It may scan the workspace for each query.
+- A document row lock serializes version numbers. Automatic checkpoints capture the first meaningful change and subsequent changed drafts at least five minutes apart. Manual checkpoints and imports preserve the current draft. Restoring first checkpoints the displaced state and checks the live editor again. A coalesced room save credits its last writer. History is a recovery tool, not a per-keystroke audit log.
+- A comment keeps a quote and, when live, two Yjs relative positions. A mention is an explicit workspace recipient on a message. Access is checked again for the recipient inbox, the activity feed and every discussion read or mutation.
+- The optional GitHub App reads a Markdown file at an immutable commit after owner authorization. A transaction creates the document, first version and encrypted `github_source` row. The identity tuple is workspace ID, stable repository ID, branch and exact path. Re-import shows a diff. Publishing and inbound merging remain future work. The editor has no provider dependency.
+
 ## Product Model
 
 Editora supports two first-class modes:
@@ -23,13 +34,13 @@ If not, the feature is too tightly coupled to Git.
 | --- | --- | --- |
 | Framework | Next.js (App Router), React, strict TypeScript | Required; server components for data, client components only where needed |
 | Package manager / runtime | Bun | Fast installs/scripts; Node-compatible output deploys anywhere |
-| Styling | Tailwind CSS v4 + shadcn/ui (Radix primitives) | Required; accessible primitives, source-owned components |
+| Styling | Tailwind CSS v4 + shadcn/ui (Base UI primitives) | Required; accessible primitives, source-owned components |
 | Icons | lucide-react | shadcn default icon library |
 | Motion | CSS transitions first; `motion` for palette/dialog/presence transitions | Mature, shadcn-compatible, no layout-thrash risk |
 | Database | PostgreSQL (Neon free tier) | Managed, portable Postgres, suitable for collaborative working state and metadata |
 | ORM / migrations | Drizzle ORM + drizzle-kit | Typed schema, plain SQL migrations in version control |
 | Auth | Better Auth | Self-hosted on our own Postgres, low recurring cost |
-| Editor | Tiptap 3 / ProseMirror + `y-prosemirror` | Mature rich editor and collaboration model; Markdown serialization |
+| Editor | Tiptap 3 / ProseMirror + `@tiptap/y-tiptap` | Mature rich editor and collaboration model; Markdown serialization |
 | Collaboration | Yjs CRDT; sync via self-hosted Hocuspocus; snapshots to Postgres | Realtime without coupling Git to live editing. PartyKit was dropped after two platform outages made it undeployable for new accounts (zone limit; free-plan SQLite DO migrations); Hocuspocus is maintained by Tiptap's team and runs on any Node host |
 | Git provider | GitHub initially | Core developer workflow; repository import, diffs, commits, and PRs |
 | Syntax highlighting | lowlight inside Tiptap; Shiki for read-only rendering | Standard editor path plus high-fidelity static output |
@@ -141,14 +152,18 @@ Rules:
 
 ## Database Schema
 
-Existing Editora domain tables remain valid:
+The implemented domain tables include
 
 ```text
-workspaces
-workspace_members
-folders
-documents
-document_versions
+workspace
+workspace_member
+workspace_invite
+folder
+document
+document_version
+comment_thread
+comment_message
+github_source
 ```
 
 Git support extends this model rather than replacing it.
@@ -316,7 +331,7 @@ GitHub is not the realtime transport.
 
 ## Search
 
-Editora-only and Git-backed documents participate in the same search experience. Search operates against Editora's current/indexed state rather than using GitHub search for normal navigation. Postgres search is sufficient initially.
+Editora-only and Git-backed documents participate in the same search experience. Search operates against Editora's current/indexed state rather than using GitHub search for normal navigation. The app searches authorized decrypted batches in memory.
 
 ## Authentication and Authorization
 
@@ -327,7 +342,8 @@ A user may have permission to edit a Editora workspace without having permission
 ## CI/CD Pipeline
 
 ```text
-PR → GitHub Actions: install → typecheck → lint → unit tests → build
+PR → GitHub Actions → frozen install → typecheck → lint → tests → build
+   → PostgreSQL migration replay → database tests → built app + Playwright
    → Vercel preview deployment
 main (CI green) → automated production deploy
 ```
@@ -346,7 +362,7 @@ Semantic tokens are defined once per theme as CSS variables. Light/dark ship by 
 3. **Keyboard UX** — shortcut registry, command palette, quick open, focus mode, shortcut help. ✅
 4. **Collaboration** — Yjs + Hocuspocus, presence, cursors, status/reconnect. Gate: two browsers converge reliably. ✅
 5. **Developer features** — syntax highlighting, code blocks, tables/checklists/callouts polish.
-6. **Editora history & search** — snapshots/diffs, title/content search, recents.
+6. **Editora history & search** — snapshots/diffs, title/content search, recents. ✅
 7. **GitHub foundation** — GitHub connection, repository selection, root-path selection, repository/document mapping.
 8. **GitHub publishing** — import/discover `.md`, unpublished-change detection, diff review, commit and PR creation.
 9. **Polish & QA** — motion, states, accessibility, performance, auth/editor/collaboration/Git edge cases.

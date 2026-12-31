@@ -1,153 +1,59 @@
-# Deployment
+# Deployment and recovery
 
-Target: **Vercel** (app) + **Neon** (Postgres) + **Hocuspocus on Render** (realtime). Total cost at MVP scale: ~$0.
+The launch requires a Next.js app, Neon Auth, PostgreSQL and one long-running Hocuspocus service. Use one room authority per document. A serverless app alone cannot pass the multiplayer gate. The [launch ledger](LAUNCH.md) tracks the staging work.
 
-## Environments
+## Configuration
 
-| Environment | Where | Database |
+| Setting | Location | Requirement |
 | --- | --- | --- |
-| Local | `bun run dev` | Docker Postgres (`docker-compose.yml`) |
-| Preview | Vercel per-PR deployment | Neon branch (optional but recommended) |
-| Production | Vercel `main` branch | Neon production database |
+| `DATABASE_URL` | App and maintenance commands | PostgreSQL URL with `sslmode=require`, `verify-ca` or `verify-full`. Remote connections force certificate verification. Use a separate database per environment. |
+| `CONTENT_ENCRYPTION_KEY` | App and maintenance commands | Generate 32 random bytes using `openssl rand -base64 32`. Store in a secrets manager. Keep a separately protected recovery copy. |
+| `NEON_AUTH_BASE_URL` | App | Branch-specific HTTPS Auth endpoint. Allow the exact application origin in Neon. |
+| `NEON_AUTH_COOKIE_SECRET` | App | Independent random signing secret of at least 32 printable characters. |
+| `NEON_AUTH_COOKIE_DOMAIN` | Vercel production | Defaults to `editora.sh`. Verify the public domain and OAuth callbacks before changing it. Preview and local cookies are host-only. |
+| `NEXT_PUBLIC_COLLAB_HOST` | App build | Bare hostname with optional port. The browser uses WSS on hosted domains. Rebuild when this changes. |
+| `COLLAB_API_SECRET` | App and room service | A third independently generated secret. Use identical values for this pair of services only. |
+| `APP_URL` | Room service | Exact HTTPS origin of this app. Redirects are refused. |
+| `PORT` | Room service | Service listen port. Local default is 1999. |
+| `RUN_MIGRATIONS_ON_PREVIEW` | Isolated preview only | Set to `1` only with an independent database, key and auth branch. |
 
-## First-time setup
+Terminate HTTPS and WSS at the trusted hosting boundary and require TLS on remote upstreams. Restrict database access, enable encrypted volumes, backups and logs, and set retention and recovery controls with the host. The app enforces field encryption independently of the storage provider. Keep real customer data and deployment secrets out of untrusted preview builds.
 
-1. **Neon**: create a project → copy the pooled connection string, enable Neon
-   Auth, and copy the branch-specific Auth endpoint from the Neon console.
-2. **Vercel**: import the repository; framework preset Next.js, build command
-   `bun run build` (or default).
-3. Set environment variables in Vercel:
+## Offline encryption upgrade
 
-   | Variable | Production | Preview |
-   | --- | --- | --- |
-   | `DATABASE_URL` | Neon pooled connection string | Neon **branch** connection string |
-   | `NEON_AUTH_BASE_URL` | production branch Auth endpoint | Preview branch Auth endpoint |
-   | `NEON_AUTH_COOKIE_SECRET` | `openssl rand -base64 32` | same value |
-   | `RUN_MIGRATIONS_ON_PREVIEW` | — | `1`, only if Preview has its own branch |
+**Keep both app and room writers offline throughout the conversion.** Previous app versions can issue plaintext writes and grant viewer accounts write access. Previous room servers do not enforce the new ticket format. Avoid overlapping generations even for a short rolling deployment.
 
-   In the Neon console, add every app origin that can sign users in (production,
-   previews, and `http://localhost:3000`) to Neon Auth's allowed domains.
+1. Rehearse on an isolated restored backup. Verify that the encrypted database backup and its separate key recovery procedure work. Inspect any old documents whose Yjs snapshot differs from saved Markdown. A live room resumes an existing Yjs snapshot preferentially. Preserve both inputs before resolving a discrepancy.
+2. Drain active rooms after confirming durable saves. Block web traffic and stop the old services. Verify the target database and the three independent secrets before proceeding.
+3. From the release checkout run `bun install --frozen-lockfile` and `bun run db:migrate`. Migration 0006 replaces plaintext document defaults with application defaults and adds keyed lookup columns. Migration 0007 adds repository source metadata.
+4. Run `bun run db:encrypt`. This is a read-only scan. Investigate duplicate lookup errors and authentication failures before applying changes. A field starting with a reserved version prefix such as `ed1:` is treated as encrypted. Reconcile ambiguous legacy values offline from a trusted backup.
+5. Run `bun run db:encrypt --apply`. It locks the affected tables, works in batches of 64 and commits one transaction. A failed conversion rolls back. A second dry run must report zero plaintext and zero rotation fields. Existing ciphertext must authenticate. Allow capacity for the full transaction and PostgreSQL write-ahead logs.
+6. Start the matched app and room service with the new credentials, complete the checks below and then open traffic. Rotate outstanding legacy invitation URLs. Their first request can still appear in old HTTP logs. New invitations exchange the fragment through a POST and use a 15-minute sealed confirmation cookie.
 
-4. Apply migrations to production once, before the first deploy:
+A new empty database can use the hosted migration step directly. A populated old database requires the offline steps above. `bun run vercel-build` validates production settings, checks for an unconverted legacy schema, applies migrations and runs a read-only authentication scan before building. It refuses to promote plaintext or inaccessible records. The scan cost grows with stored data. A normal `bun run build` does not migrate a database.
 
-   ```bash
-   DATABASE_URL="<neon prod url>" bun run db:migrate
-   ```
+## Security boundary
 
-   Subsequent migrations are applied automatically — see below.
+AES-256-GCM protects hosted titles, Markdown, Yjs updates, versions, discussion text and positions, workspace and collection names, local profile fields, invite tokens, selected legacy auth secrets and GitHub source metadata. Each value uses a random nonce and authenticated column context. Exact email, slug, invite and repository source lookups use keyed digests. IDs, relationships, roles, version numbers, workflow status, timestamps and approximate value lengths remain visible. Neon Auth manages its own identity store.
 
-## Realtime collaboration (Hocuspocus on Render)
+The server holds the content key. Authorized reads, in-memory search and real-time rooms process plaintext. Room service credentials allow sensitive operations. Keep the content key off the room host, GitHub, clients and logs. A downloaded file or explicitly published GitHub copy may contain normal Markdown. Protect provider backups, old plaintext snapshots, replication logs and any copies exported before conversion through their own lifecycle controls.
 
-The app deploys and runs without it — with `NEXT_PUBLIC_COLLAB_HOST` unset the
-editor works in solo mode. Realtime is a separate long-running Node process
-(`server/collab.ts`) because serverless hosts cannot hold WebSockets open.
+## Releases and monitoring
 
-> PartyKit was the original choice but became undeployable for new accounts
-> (their `partykit.dev` zone hit Cloudflare's custom-domain limit; their
-> cloud-prem mode emits legacy Durable Object migrations Cloudflare no longer
-> provisions). Hocuspocus is maintained by Tiptap's team and runs anywhere
-> Node runs. See ARCHITECTURE.md.
+- Build the app with `bun run vercel-build` on Vercel. For the room host install from the same frozen lockfile including `tsx`, then start `bun run collab` under Node 22 or newer. Route each room to a single process. Avoid multiple independent replicas behind a round-robin balancer.
+- Monitor `GET /healthz` on the room origin. It checks the app’s authenticated storage endpoint, schema and key configuration, caches probes for ten seconds and returns HTTP 503 on dependency failure. The root path checks process liveness only. Keep liveness separate from readiness to avoid restarting a room during a storage outage.
+- Configure alerts on sustained readiness failures, unexpected restarts, storage errors, HTTP 403/409 from save callbacks and repeated reconnections. Redact request bodies, query strings, bearer credentials and cookies in host logging. Never record OAuth codes, invitation tokens, document contents or raw database exceptions.
+- Run the [verification suite](DEVELOPMENT.md#verification) in CI. On staging verify Google/GitHub login, email verification, secure cookies, a shared deep link, two simultaneous writers, a read-only viewer, membership removal, temporary disconnect, save failure, process restart, search, mentions and restore. Confirm that cold reloads reflect the last durable state. Open room grants expire within two minutes. Check access again after renewal.
+- Keep tabs open during unsaved outages. Local retries and navigation recovery are memory-only. Losing both browser and room processes before a durable acknowledgement can discard pending work.
 
-**Render setup (free tier works):**
+## Key rotation and rollback
 
-1. Render → **New → Web Service** → connect this GitHub repo.
-2. Settings:
-   - **Build command**: `npm install` (or `bun install`)
-   - **Start command**: `npx tsx server/collab.ts`
-   - **Instance type**: Free
-3. Environment variables (Render):
+Drain and stop all writers. Back up the database and current key. In an isolated maintenance environment, set `OLD_CONTENT_ENCRYPTION_KEY` to the old key and `CONTENT_ENCRYPTION_KEY` to a new independent value. Run `bun run db:encrypt --rotate`, review the counts, run `bun run db:encrypt --rotate --apply` and repeat a dry run with only the new key. Deploy the new key to the app and remove the old key from runtime settings. Outstanding sealed OAuth and invitation handoffs must be restarted. Retain recovery keys for their corresponding backups.
 
-   | Variable | Value |
-   | --- | --- |
-   | `APP_URL` | `https://your-production-domain` |
-   | `COLLAB_API_SECRET` | `openssl rand -base64 32` |
+Roll back only to a compatible encrypted app and room pair with the matching key. For a pre-upgrade recovery, keep traffic closed and restore the secured backup in isolation. Reconcile later changes before reopening. Losing the only content key makes those records unrecoverable.
 
-   `PORT` is injected by Render and read by the server automatically.
+## Optional GitHub App
 
-4. **Vercel env** (Production):
+Register a GitHub App with read access to repository contents and metadata. Enable the [user authorization flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) and install it only on intended repositories. Set `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_CALLBACK_URL` on the app. Use the exact canonical `https://<host>/api/github/callback`. Without these settings the workspace menu omits GitHub import.
 
-   | Variable | Value |
-   | --- | --- |
-   | `NEXT_PUBLIC_COLLAB_HOST` | `<service>.onrender.com` |
-   | `COLLAB_API_SECRET` | same value as Render's |
-
-   Redeploy the app after adding the variables — `NEXT_PUBLIC_*` is inlined at
-   build time.
-
-Free-tier note: Render spins idle services down after ~15 minutes; the first
-connection afterwards waits out a cold start (~30–60s) while the client
-retries, then everything works. Upgrade to a paid instance to remove the
-cold start.
-
-`COLLAB_API_SECRET` authenticates the service calls in both directions: the
-app signs room tickets with it, and the collab server presents it when it
-reads bootstrap state or writes Yjs snapshots (`/api/collab/*`). Rotating it
-requires updating both sides; existing tickets expire within two minutes.
-
-Local development: `PORT=1999 APP_URL=http://localhost:3000
-COLLAB_API_SECRET=dev-secret bunx tsx server/collab.ts` alongside
-`bun run dev`, with `NEXT_PUBLIC_COLLAB_HOST=127.0.0.1:1999` and a matching
-`COLLAB_API_SECRET` in `.env.local`. The E2E suite starts both servers itself
-(see `playwright.config.ts`).
-
-## CI/CD
-
-`.github/workflows/ci.yml` runs on every PR and push to `main`:
-
-```text
-install (bun, frozen lockfile)
-  → generate route types (next typegen)
-  → typecheck (tsc --noEmit)
-  → lint (eslint)
-  → unit tests (vitest)
-  → build (next build)
-
-e2e job: Postgres service + migrations + Playwright (partykit dev + next dev)
-```
-
-Rules of the pipeline:
-
-- PRs get a Vercel preview deployment automatically (Vercel GitHub integration).
-- Merge to `main` only when CI is green; Vercel deploys `main` to production.
-
-### Migrations on deploy
-
-Deploys are automatic, so migrations are too — otherwise merging a PR that adds
-a migration ships code expecting a column that does not exist yet.
-
-The `vercel-build` script runs `scripts/deploy-migrate.ts` before `next build`.
-Vercel only shifts traffic once the build succeeds, so a failed migration aborts
-the deployment rather than serving code against an unmigrated schema.
-
-| Environment | Migrates? |
-| --- | --- |
-| Production (`VERCEL_ENV=production`) | yes |
-| Preview | only with `RUN_MIGRATIONS_ON_PREVIEW=1` |
-| Local `bun run build`, CI | no — `DATABASE_URL` absent or non-Vercel |
-
-Previews are opt-in on purpose: a preview backed by a Neon branch wants its
-migrations, but one that inherited the production connection string must never
-migrate production as a side effect of opening a pull request. Set the flag only
-once Preview has its own database branch.
-
-If Vercel does not pick up `vercel-build` automatically, set the project's Build
-Command to `bun run vercel-build` explicitly.
-
-## Migration policy
-
-- Schema changes always ship as generated SQL in `./drizzle`, reviewed in PRs.
-- Backwards-compatible changes first (add columns nullable/defaulted); destructive
-  changes are two-step (expand → migrate data → contract).
-- Never hand-edit applied migration files.
-
-## Secrets
-
-- Never commit secrets. `.env*` is gitignored except `.env.example`.
-- Rotate `NEON_AUTH_COOKIE_SECRET` only with a plan for invalidating cached
-  sessions — it signs the app's session-data cookie.
-
-## Rollback
-
-Vercel supports instant rollback to previous deployments. Because migrations can
-run ahead of app code, prefer additive schema changes so an old deployment keeps
-working against a newer schema.
+An owner authorizes a single workspace. The server uses a short-lived, sealed, session-bound cookie and verifies [installation access](https://docs.github.com/en/rest/apps/installations) before reading a regular Markdown blob at an exact commit. The hosted copy is shared with the whole workspace, even with members who lack GitHub access. The source mapping is encrypted. Repeating an import compares the saved draft and current GitHub content without replacing either. No command publishes commits or PRs. Test live OAuth against an authorized sandbox before enabling the feature.

@@ -1,108 +1,48 @@
 # Development
 
-## Requirements
+## Local workspace
 
-- Bun 1.4+
-- Docker (or a local PostgreSQL 16+)
+Install Bun 1.4, Node 22+ and Docker or a local PostgreSQL 17 server. Run `bun install --frozen-lockfile`. Copy `.env.example` to `.env.local` if you do not already have a local configuration. Keep secrets out of version control.
 
-## Setup
+1. Run `docker compose up -d`. The default local database is `editora`.
+2. Configure `DATABASE_URL` and the branch-specific `NEON_AUTH_BASE_URL`. Add `http://localhost:3000` to the branch's authorized app origins. Generate separate values with `openssl rand -base64 32` for `CONTENT_ENCRYPTION_KEY`, `NEON_AUTH_COOKIE_SECRET` and `COLLAB_API_SECRET`. Keep the content key across restarts.
+3. Run `bun run db:migrate`. For databases created before encrypted storage, complete the [offline upgrade](DEPLOYMENT.md#offline-encryption-upgrade) first.
+4. Run `bun run collab` with `APP_URL=http://localhost:3000` and the matching shared secret. In another terminal run `bun run dev` with `NEXT_PUBLIC_COLLAB_HOST=127.0.0.1:1999`. Run `curl --fail http://127.0.0.1:1999/healthz` once both are running.
+5. Sign up at [localhost](http://localhost:3000/sign-up). The first authenticated visit provisions a workspace. Use a second browser profile to try invitations, selections and offline recovery.
+
+For isolated solo debugging, clear `NEXT_PUBLIC_COLLAB_HOST` and restart Next.js. Stop all room writers first. A solo body save invalidates the document's stored Yjs state. A production release requires multiplayer.
+
+## Authentication and data
+
+Neon Auth manages credentials and sessions through the app's `/api/auth` proxy. The first verified matching identity may claim an unlinked legacy profile. Account recovery depends on the branch's email verification configuration. Google and GitHub sign-in use Neon provider callbacks at `<NEON_AUTH_BASE_URL>/callback/google` and `<NEON_AUTH_BASE_URL>/callback/github`.
+
+The database schema is in `src/db/schema.ts`. Keep encrypted columns in the inventory in `src/db/encryption.ts`. Drizzle applies the field codecs on typed reads and writes. Raw SQL needs explicit codecs. Plaintext equality, sorting and substring searches on protected columns must run on authorized decoded values. Indexed exact lookups use separate keyed digests. Generate SQL with `bun run db:generate --name <change>`, review the SQL and metadata and replay migrations on an empty local database. Keep applied migrations immutable.
+
+## Verification
+
+Use a dedicated, disposable loopback database. Browser tests create synthetic records with an ephemeral key. Keep regular development data in a separate database. Stop any Next.js dev process using this checkout before running Playwright. Stop any other service on ports 1999, 3100 and 3198.
 
 ```bash
-bun install
-cp .env.example .env.local
-docker compose up -d
+docker compose exec db createdb -U postgres editora_test   # once
+export TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/editora_test
+export DATABASE_URL="$TEST_DATABASE_URL"
 bun run db:migrate
-bun run dev
-```
-
-The dev server runs on http://localhost:3000 with Turbopack.
-
-### Environment variables
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | yes | Postgres connection string |
-| `NEON_AUTH_BASE_URL` | yes | Branch-specific Neon Auth endpoint from the Neon console |
-| `NEON_AUTH_COOKIE_SECRET` | yes | Signs cached session data. Generate: `openssl rand -base64 32` |
-
-Secrets live only in `.env.local` (gitignored). `.env.example` is the tracked
-template.
-
-## Database
-
-Schema lives in `src/db/schema.ts`. Neon Auth owns authentication data in the
-`neon_auth` schema. The local `user` table is an application profile and maps
-managed identities to stable workspace/document ownership.
-
-Workflow:
-
-```bash
-# 1. Edit src/db/schema.ts
-# 2. Generate versioned SQL
-bun run db:generate
-# 3. Review the file in ./drizzle, then apply locally
 bun run db:migrate
-```
-
-Never edit applied migration files. To reset local data:
-
-```bash
-docker compose down -v && docker compose up -d && bun run db:migrate
-```
-
-## Authentication
-
-Neon Auth with email/password and custom app-owned forms (`src/lib/auth`). Notes:
-
-- Neon hosts the Better Auth server and its `neon_auth` schema; the app does not
-  store passwords, sessions, or provider accounts.
-- The API proxy is mounted at `/api/auth/[...path]`.
-- Client helpers: `src/lib/auth/client.ts`; no Neon Auth UI components are used.
-- Server-side session check: `const { data: session } = await getAuth().getSession()`.
-- `proxy.ts` protects `/app` and refreshes the signed Neon session cache.
-- A personal workspace is provisioned on the first authenticated `/app` request.
-
-### OAuth providers
-
-GitHub and Google controls are rendered by the app; Neon Auth performs the
-OAuth exchange. Enable each provider in the Neon Auth console, choosing shared
-credentials for quick testing or custom credentials for Editora-branded consent.
-When using custom credentials, register these provider callback URLs:
-
-```text
-${NEON_AUTH_BASE_URL}/callback/github
-${NEON_AUTH_BASE_URL}/callback/google
-```
-
-The app returns users to `/app` after sign-in (or a safe in-app `next` path).
-
-## Conventions
-
-- Strict TypeScript; no non-null assertions in app code where avoidable.
-- shadcn/ui components are source-owned under `src/components/ui`; style them
-  through variants and semantic tokens, not ad-hoc colors.
-- All colors must reference design tokens (`bg-background`, `text-muted-foreground`,
-  `bg-editor-background`, …). Raw palette classes (`bg-blue-500`) are not allowed.
-- Feature logic goes in `src/features/*`, not in page components.
-- Icons: lucide-react; inside buttons use `data-icon="inline-start|end"` and no
-  manual sizing classes.
-- Forms use `FieldGroup`/`Field` primitives.
-
-## Verification checklist (run before pushing)
-
-```bash
+bun run typegen
 bun run typecheck
 bun run lint
 bun run test
-bun run build
-bun run test:e2e   # requires the dev database; starts its own server on :3100
+bunx playwright install chromium
+NEXT_PUBLIC_COLLAB_HOST=127.0.0.1:1999 bun run build
+E2E_PRODUCTION=1 bun run test:e2e --workers=1
 ```
 
-### Testing
+- `bun run test` always covers pure logic and real WebSocket clients. Setting `TEST_DATABASE_URL` enables the PostgreSQL suites, including authorization races, encryption, offline migration, history and activity.
+- For fast iteration, `bun run test:e2e` without the production flag starts Next.js in development mode. CI exercises the built application with one browser worker.
+- Playwright starts a loopback Neon Auth HTTP fixture, Next.js and the room server. It exercises the real session proxy and authenticated actions. It does not exercise hosted OAuth, provider email delivery, production TLS termination or provider backups.
+- `E2E_EXTERNAL_SERVER=1` targets an already-running local stack and skips fixture-only setup. `E2E_HOSTED_AUTH=1` opts into configured hosted auth and can create external test accounts. Use only with a dedicated authorized sandbox. Neither flag belongs in the default CI job.
+- The suite covers simultaneous edits, a viewer socket, reconnect, access changes, source and title conflicts, history restore, mobile controls, search, mentions and import. Any user-facing data in local test traces is synthetic. Avoid capturing traces with live accounts.
 
-- **Unit** (`src/**/*.test.ts`, vitest): markdown serialization round-trips,
-  pure helpers. No database required.
-- **E2E** (`e2e/*.spec.ts`, Playwright): the critical journey — sign up,
-  create document, edit, autosave, reload, persistence, folders, export.
-  Needs a migrated database reachable via `DATABASE_URL`; Playwright boots the
-  app on port 3100 itself.
+## Conventions
+
+Read the installed Next.js guides called out by [AGENTS.md](AGENTS.md). Keep feature logic under `src/features` and server access rules under `src/lib`. Use strict TypeScript and source-owned shadcn/ui primitives with semantic theme tokens. Treat an active-workspace cookie as a preference. Enforce membership and mutation permissions at the data boundary.
