@@ -5,6 +5,11 @@ import {
 } from "@/features/documents/markdown-file";
 
 type ImportInput = { repository: string; path: string; branch?: string };
+type DirectoryInput = {
+  repository: string;
+  directory: string;
+  branch?: string;
+};
 type GitHubObject = Record<string, unknown>;
 type Get = (path: string) => Promise<GitHubObject>;
 
@@ -64,13 +69,32 @@ function checkBranch(branch: unknown): asserts branch is string {
   );
 }
 
-function checkInput({ repository, path, branch }: ImportInput) {
+function checkInput(
+  { repository, path, branch }: ImportInput,
+  directory: boolean,
+) {
   requireValue(
     typeof repository === "string" &&
       REPOSITORY.test(repository) &&
       ![".", ".."].includes(repository.split("/")[1]),
     "Enter a GitHub repository as owner/name.",
   );
+  if (branch !== undefined) checkBranch(branch);
+  if (directory && path === "") return [];
+  const parts = checkPath(path);
+  if (directory) {
+    requireValue(
+      parts.length < 16,
+      "Choose a directory within 15 segments of the repository root.",
+    );
+  } else {
+    const error = markdownFileError(new File([], parts[parts.length - 1]));
+    if (error) throw new GitHubImportError(error);
+  }
+  return parts;
+}
+
+function checkPath(path: string) {
   requireValue(
     typeof path === "string" &&
       Buffer.byteLength(path) <= 1024 &&
@@ -91,9 +115,6 @@ function checkInput({ repository, path, branch }: ImportInput) {
       ),
     "Choose a Markdown file within 16 path segments of the repository root.",
   );
-  const error = markdownFileError(new File([], parts[parts.length - 1]));
-  if (error) throw new GitHubImportError(error);
-  if (branch !== undefined) checkBranch(branch);
   return parts;
 }
 
@@ -209,12 +230,17 @@ async function lookupPath(
   root: string,
   branch: string,
   parts: string[],
-) {
+): Promise<{ commitSha: string; item: GitHubObject | null }> {
   const tip = await get(root + "/branches/" + encodeURIComponent(branch));
   requireValue(tip.name === branch);
   const commit = object(tip.commit);
   const commitSha = sha(commit.sha);
   let treeSha = sha(object(object(commit.commit).tree).sha);
+  if (!parts.length)
+    return {
+      commitSha,
+      item: { type: "tree", mode: "040000", sha: treeSha },
+    };
   for (const [index, segment] of parts.entries()) {
     const tree = await get(root + "/git/trees/" + treeSha);
     requireValue(
@@ -244,8 +270,12 @@ async function lookupPath(
   throw new GitHubImportError(RESPONSE_ERROR);
 }
 
-async function inspectPath(token: string, input: ImportInput) {
-  const parts = checkInput(input);
+async function inspectPath(
+  token: string,
+  input: ImportInput,
+  directory = false,
+) {
+  const parts = checkInput(input, directory);
   requireValue(
     typeof token === "string" && /^[!-~]{1,4096}$/.test(token),
     "Reconnect GitHub and try again.",
@@ -282,6 +312,72 @@ async function inspectPath(token: string, input: ImportInput) {
     commitSha,
   };
   return { source, get, root, item, parts };
+}
+
+// Walk only to the selected subtree before requesting a recursive listing.
+// No sibling directory contents or file bodies are fetched for the browser.
+export async function listGithubDirectory(
+  token: string,
+  input: DirectoryInput,
+) {
+  try {
+    const { repository, branch, directory } = input;
+    const { source, item, get, root } = await inspectPath(
+      token,
+      { repository, branch, path: directory },
+      true,
+    );
+    requireValue(
+      item?.type === "tree" && item.mode === "040000",
+      "Choose an existing GitHub directory without symlinks or submodules.",
+    );
+    const treeSha = sha(item.sha);
+    const tree = await get(root + "/git/trees/" + treeSha + "?recursive=1");
+    requireValue(tree.sha === treeSha && Array.isArray(tree.tree));
+    requireValue(
+      tree.truncated === false,
+      "GitHub did not return a complete listing. Choose a smaller directory.",
+    );
+    const files = new Set<string>();
+    for (const entry of tree.tree) {
+      const file = object(entry);
+      if (
+        file.type !== "blob" ||
+        (file.mode !== "100644" && file.mode !== "100755")
+      )
+        continue;
+      requireValue(
+        typeof file.path === "string" &&
+          typeof file.size === "number" &&
+          Number.isSafeInteger(file.size) &&
+          file.size >= 0,
+      );
+      if (file.size > MAX_MARKDOWN_BYTES) continue;
+      const filename = file.path.split("/").at(-1)!;
+      if (markdownFileError(new File([], filename))) continue;
+      const path = directory ? directory + "/" + file.path : file.path;
+      checkPath(path);
+      requireValue(!files.has(path));
+      files.add(path);
+      requireValue(
+        files.size < 500,
+        "Choose a smaller directory with fewer than 500 Markdown files.",
+      );
+    }
+    return {
+      repositoryId: source.repositoryId,
+      repository: source.repository,
+      branch: source.branch,
+      directory,
+      commitSha: source.commitSha,
+      files: [...files].sort(),
+    };
+  } catch (error) {
+    if (error instanceof GitHubImportError) throw error;
+    throw new GitHubImportError(
+      "Could not list the GitHub directory. Try again.",
+    );
+  }
 }
 
 export async function inspectNewGithubPath(token: string, input: ImportInput) {
