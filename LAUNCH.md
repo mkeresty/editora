@@ -43,7 +43,10 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 | GIT-1 Repository import | P1 | Verified with fixtures | ACL-1, ENC-1, PORT-1 | Authorize a GitHub installation, map paths to stable IDs and import Markdown without overwriting existing edits. |
 | GIT-1A Live GitHub check | P1 | Pending environment | GIT-1, OPS-2 | Install a read-only GitHub App on a sandbox repo. Verify consent, private file import, revocation and correct upstream comparison with no outbound write. |
 | GIT-2 Publishing | P1 | Comparison implemented | GIT-1A, HIST-2 | Preview diffs, detect upstream conflicts and require authorized explicit commit or PR publication. |
-| AI-1 Suggestions | P1 | Open | HIST-2, MP-1 | Identify an agent separately, constrain scope, present proposed changes and apply only approved edits with attribution. |
+| AI-1 Shared suggestions | P1 | In progress | HIST-2, MP-1, TALK-1, ENC-1 | Separate the assistant from the requester, share proposals, limit input to the selection and apply only explicitly approved text. |
+| AI-1A Provider | P1 | In progress | ENC-3 | Require an operator-configured HTTPS adapter. Constrain payload, output size, task, time and redirects. No default provider or document upload. |
+| AI-1B Review | P1 | In progress | TALK-1, ENC-1 | Persist encrypted proposals, serialize decisions, attribute the reviewer, disallow generic resolution and deny unauthorized access. |
+| AI-1C Editor | P1 | In progress | AI-1A, AI-1B | Show disclosure, original, proposal and actor in Comments. Preserve surrounding edits. Refuse stale selections and repeated approval. |
 | ACT-1 Activity | P2 | Verified locally | HIST-1, TALK-1 | Page through scoped events with actor, time and working links. Avoid exposing private document content. |
 | GUEST-1 Guest access | P2 | Open | ACL-1, SHARE-1 | Grant and revoke document-only access without revealing workspace navigation or unrelated documents. |
 
@@ -56,6 +59,12 @@ Each row defines its acceptance tests. Dependencies refer to the interfaces belo
 - One Hocuspocus process owns each document UUID. A signed, short-lived room ticket includes identity and write capability. Presence uses that identity. Markdown remains portable at rest. In realtime mode the server alone seeds the default Yjs fragment and commits its Markdown and binary state together. Title writes are separate. Solo body saves invalidate the binary state.
 - The server sends a stateless saved message carrying base64 Y.encodeSnapshot, including deletions, only after durable storage, and save-error on failure. Reconnects retain the local Y.Doc. A failed bootstrap must never become a blank editable document.
 - Integration branch is codex/editorial-launch. The access, workspace and realtime branches use separate Git worktrees. Shared API and editor changes are reviewed at integration. No production migrations, publishing or external messages are part of local verification.
+
+### Suggestion interface
+
+- A workspace owner may explicitly request a copyedit for one selected passage. The app only transmits the selected plain text and fixed task to an operator-configured adapter after disclosure. Suggestions are disabled without configuration. No browser-provided endpoint, credentials, arbitrary tools or direct model writes.
+- Store proposals on anchored discussion threads. All members may inspect them, editors and owners may approve or dismiss once. The decision and reviewer are recorded separately from the resulting ordinary collaborative edit. Recheck the exact range immediately before inserting plain text. A stale selection must never replace another passage. If application fails after approval, retain the reviewed proposal for manual recovery.
+- The shared provider exports `suggestionHost()` and `requestCopyedit(text)`. Thread results have an optional `suggestion` with `replacement` and nullable `decision`. The actions are `requestSuggestionAction(documentId, anchor)` and `decideSuggestionAction(documentId, threadId, decision)`. Peers reuse the existing discussion invalidation event and reload through authorized reads.
 
 ## Release checklist
 
