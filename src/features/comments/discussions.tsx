@@ -326,7 +326,7 @@ export function Discussions({
           onClick={() => changeOpen(true)}
         >
           <SparklesIcon data-icon="inline-start" />
-          AI copyeditor
+          Copyeditor
         </Button>
       )}
       {canEdit && !source && !open && (
@@ -410,7 +410,7 @@ export function Discussions({
                 role="status"
                 className="flex items-center gap-2 text-sm font-medium"
               >
-                <SparklesIcon className="size-4" /> AI copyeditor is reviewing
+                <SparklesIcon className="size-4" /> Copyeditor is reviewing
               </p>
               <Quote text={copyeditor.task.anchor.quote} />
               <div className="flex flex-wrap gap-2">
@@ -505,7 +505,7 @@ export function Discussions({
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="secondary">
                       <SparklesIcon data-icon="inline-start" />
-                      AI suggestion
+                      Copyedit suggestion
                     </Badge>
                     {thread.suggestion.decision ? (
                       <Badge variant="outline">
@@ -692,7 +692,7 @@ function Composer({
             <p className="text-xs leading-relaxed text-muted-foreground wrap-anywhere">
               Requesting a copyedit sends only the selected text and copyediting
               instructions to <strong>{copyedit.host}</strong>. Everyone in this
-              workspace can see the original and the AI suggestion.
+              workspace can see the original and the suggested edit.
             </p>
             <Button
               type="button"

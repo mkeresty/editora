@@ -100,7 +100,7 @@ export async function requestSuggestionAction(
     // No database lock spans the network request. The insert rechecks ownership.
     const finish = await startTask(documentId, userId, anchor);
     if (!finish) return { ok: false, error: "Copyeditor busy or unavailable. Reconnect and try again." };
-    let replacement: string;
+    let replacement: string | null;
     try {
       replacement = await requestCopyedit(anchor.quote);
     } catch {
@@ -108,6 +108,7 @@ export async function requestSuggestionAction(
       return { ok: false, error: "No copyedit was returned. Your text is unchanged." };
     }
     if (!(await finish())) return { ok: false, error: "Copyedit cancelled or expired. Your text is unchanged." };
+    if (replacement === null) return { ok: false, error: "No spelling or spacing changes found." };
     await createSuggestionForOwner(userId, documentId, anchor, replacement);
     return { ok: true };
   });

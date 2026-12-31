@@ -207,7 +207,7 @@ async function createDiscussion(
       await tx.insert(commentMessage).values({
         threadId: created.id,
         body: entry.kind === "suggestion"
-          ? "Requested an AI suggestion for this passage."
+          ? "Requested a copyedit for this passage."
           : entry.body,
         createdBy: userId,
         mentionedUserId: entry.kind === "comment" ? entry.mentionUserId : undefined,

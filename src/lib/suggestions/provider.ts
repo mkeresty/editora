@@ -51,17 +51,24 @@ function configuration() {
       ].includes(token)
     )
       return null;
-    return { url, token };
+    const rules = token === process.env.COPYEDIT_ADAPTER_TOKEN;
+    if (rules && (token.length < 32 || url.pathname !== "/api/copyedit"))
+      return null;
+    return { url, token, rules };
   } catch {
     return null;
   }
 }
 
 export function suggestionHost(): string | null {
-  return configuration()?.url.host ?? null;
+  const config = configuration();
+  if (!config) return null;
+  return config.rules
+    ? config.url.host + " (rules-based proofreading)"
+    : config.url.host;
 }
 
-function validText(value: unknown, limit: number): value is string {
+export function validText(value: unknown, limit: number): value is string {
   return (
     typeof value === "string" &&
     value.length <= limit &&
@@ -113,7 +120,7 @@ async function readReplacement(response: Response, signal: AbortSignal) {
   return data.replacement;
 }
 
-export async function requestCopyedit(text: string): Promise<string> {
+export async function requestCopyedit(text: string): Promise<string | null> {
   const config = configuration();
   if (!config || !validText(text, MAX_QUOTE_LENGTH))
     throw new Error("Copyediting is unavailable for this selection.");
@@ -134,6 +141,7 @@ export async function requestCopyedit(text: string): Promise<string> {
       referrerPolicy: "no-referrer",
       signal,
     });
+    if (config.rules && response.status === 204) return null;
     const replacement = await readReplacement(response, signal);
     if (
       replacement.trim() === text.trim() ||

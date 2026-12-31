@@ -49,7 +49,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         messages: [
           {
             authorName: owner,
-            body: "Requested an AI suggestion for this passage.",
+            body: "Requested a copyedit for this passage.",
           },
         ],
       });
@@ -78,7 +78,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           messages: [
             {
               authorName: owner,
-              body: "Requested an AI suggestion for this passage.",
+              body: "Requested a copyedit for this passage.",
             },
             { authorName: editor, body: "Looks good." },
             { authorName: editor, body: "Approved the suggestion." },

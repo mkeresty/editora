@@ -72,7 +72,7 @@ for (const stale of [false, true]) {
         await expect(sheet).toContainText("127.0.0.1:3199");
         const request = sheet.getByRole("button", { name: "Request copyedit" });
         const badge = reviewer.getByRole("button", {
-          name: "AI copyeditor",
+          name: "Copyeditor",
           exact: true,
         });
         if (!stale) {
@@ -108,7 +108,7 @@ for (const stale of [false, true]) {
           review.getByRole("button", { name: "Request copyedit" }),
         ).toHaveCount(0);
         await expect(review.getByRole("article")).toContainText(
-          "AI suggestion",
+          "Copyedit suggestion",
         );
         await expect(review.getByRole("article")).toContainText("Sam Owner");
         const approve = review.getByRole("button", {
