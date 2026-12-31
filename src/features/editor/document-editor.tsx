@@ -101,6 +101,7 @@ import {
   ToggleGroupItem,
 } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { portableMarkdown } from "@/lib/markdown/portable";
 import { formatShortcut, getShortcut, matchesShortcut } from "@/lib/shortcuts/registry";
 import {
   formatRelativeTime,
@@ -273,6 +274,7 @@ function ReadyEditor({
         StarterKit.configure({
           // Replaced below with a variant that renders its own language picker.
           codeBlock: false,
+          paragraph: false,
           heading: { levels: [1, 2, 3, 4] },
           link: {
             openOnClick: false,
@@ -285,6 +287,7 @@ function ReadyEditor({
           ...(collaborative ? { undoRedo: false as const } : {}),
         }),
         CodeBlockWithLanguage,
+        ...portableMarkdown,
         TaskList,
         TaskItem.configure({ nested: true }),
         Markdown.configure({

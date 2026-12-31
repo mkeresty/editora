@@ -8,11 +8,13 @@ import {
   yXmlFragmentToProseMirrorRootNode,
 } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+import { portableMarkdown } from "../markdown/portable";
 
 // Keep the schema in step with DocumentEditor. Lowlight and the language picker
 // change how a code block is rendered, not its ProseMirror representation.
 const extensions = [
-  StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, undoRedo: false }),
+  StarterKit.configure({ paragraph: false, heading: { levels: [1, 2, 3, 4] }, undoRedo: false }),
+  ...portableMarkdown,
   TaskList,
   TaskItem.configure({ nested: true }),
 ];
