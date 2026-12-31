@@ -13,7 +13,7 @@ const candidate = alias(workspaceMember, "candidate");
 
 export async function listMentionCandidatesForUser(userId: string, documentId: string) {
   if (!isUuid(documentId)) return [];
-  return db
+  const candidates = await db
     .select({ id: user.id, name: user.name })
     .from(document)
     .innerJoin(
@@ -27,7 +27,8 @@ export async function listMentionCandidatesForUser(userId: string, documentId: s
     .innerJoin(candidate, eq(candidate.workspaceId, document.workspaceId))
     .innerJoin(user, eq(user.id, candidate.userId))
     .where(and(eq(document.id, documentId), ne(candidate.userId, userId)))
-    .orderBy(asc(user.name), asc(user.id));
+    .orderBy(asc(user.id));
+  return candidates.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function checkRecipient(

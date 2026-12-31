@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
+import { lookupDigest } from "@/db/encryption";
 import { db } from "@/db";
 import type * as schema from "@/db/schema";
 import { workspace, workspaceInvite, workspaceMember } from "@/db/schema";
@@ -42,7 +43,7 @@ export async function createDefaultWorkspace(
       const [created] = await tx
         .insert(workspace)
         .values({ name: baseName, slug, createdBy: userId })
-        .onConflictDoNothing({ target: workspace.slug })
+        .onConflictDoNothing()
         .returning();
 
       if (created) {
@@ -156,16 +157,17 @@ async function readInvite(database: Database, token: string, lock: boolean) {
     .select({
       workspaceId: workspaceInvite.workspaceId,
       workspaceName: workspace.name,
+      token: workspaceInvite.token,
       role: workspaceInvite.role,
     })
     .from(workspaceInvite)
     .innerJoin(workspace, eq(workspace.id, workspaceInvite.workspaceId))
-    .where(eq(workspaceInvite.token, token))
+    .where(eq(workspaceInvite.tokenLookup, lookupDigest("workspace_invite.token", token)))
     .limit(1);
   // A rotate either completes before this read or waits until the join commits.
   const [row] = await (lock ? query.for("share", { of: workspaceInvite }) : query);
-  if (!row || !isInviteRole(row.role)) return null;
-  return { ...row, role: row.role };
+  if (!row || row.token !== token || !isInviteRole(row.role)) return null;
+  return { workspaceId: row.workspaceId, workspaceName: row.workspaceName, role: row.role };
 }
 
 export async function getInvitePreview(token: string) {

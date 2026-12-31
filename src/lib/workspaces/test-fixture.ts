@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, vi } from "vitest";
 
@@ -22,6 +23,7 @@ export function workspaceFixture() {
       throw new Error("TEST_DATABASE_URL must point at local PostgreSQL");
     }
     vi.stubEnv("DATABASE_URL", url);
+    vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
     vi.stubEnv("NEXT_PUBLIC_COLLAB_HOST", "");
     database = await import("@/db");
     docs = await import("@/lib/documents/server");

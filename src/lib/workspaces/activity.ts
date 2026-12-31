@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { decryptField } from "@/db/encryption";
 import { db } from "@/db";
 import {
   commentMessage,
@@ -78,7 +79,12 @@ export async function getWorkspaceActivity(
     ORDER BY e.created_at DESC, e.id DESC
     LIMIT ${PAGE_SIZE + 1}
   `);
-  const items = rows.slice(0, PAGE_SIZE);
+  // Raw SQL does not run the column decoders.
+  const items = rows.slice(0, PAGE_SIZE).map((row) => ({
+    ...row,
+    title: decryptField("document.title", row.title),
+    authorName: decryptField("user.name", row.authorName),
+  }));
   const last = items.at(-1);
   return {
     items,

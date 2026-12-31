@@ -1,5 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 
+import { lookupDigest } from "@/db/encryption";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 
@@ -34,13 +35,15 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
     .limit(1);
   if (linkedUser) return linkedUser.id;
 
+  const emailLookup = lookupDigest("user.email", authUser.email);
   const [emailMatch] = await db
-    .select({ id: user.id, authUserId: user.authUserId })
+    .select({ id: user.id, authUserId: user.authUserId, email: user.email })
     .from(user)
-    .where(eq(user.email, authUser.email))
+    .where(eq(user.emailLookup, emailLookup))
     .limit(1);
 
   if (emailMatch) {
+    if (emailMatch.email !== authUser.email) throw new ProfileLinkConflict();
     if (emailMatch.authUserId === authUser.id) return emailMatch.id;
     if (emailMatch.authUserId !== null) {
       throw new ProfileLinkConflict(
@@ -57,7 +60,7 @@ export async function getApplicationUserId(authUser: NeonAuthUser): Promise<stri
       .where(
         and(
           eq(user.id, emailMatch.id),
-          eq(user.email, authUser.email),
+          eq(user.emailLookup, emailLookup),
           isNull(user.authUserId),
         ),
       )

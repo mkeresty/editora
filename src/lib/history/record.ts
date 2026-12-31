@@ -22,7 +22,8 @@ export async function recordDocumentVersion(
   const [last] = await tx
     .select({
       versionNumber: documentVersion.versionNumber,
-      identical: sql<boolean>`${documentVersion.title} = ${title} and ${documentVersion.contentMd} = ${contentMd}`,
+      title: documentVersion.title,
+      contentMd: documentVersion.contentMd,
       recent: sql<boolean>`${documentVersion.createdAt} > now() - interval '5 minutes'`,
     })
     .from(documentVersion)
@@ -30,7 +31,7 @@ export async function recordDocumentVersion(
     .orderBy(desc(documentVersion.versionNumber))
     .limit(1);
 
-  if (last?.identical) return last.versionNumber;
+  if (last && last.title === title && last.contentMd === contentMd) return last.versionNumber;
   if (!manual && (last?.recent || !contentMd.trim())) return null;
   const versionNumber = (last?.versionNumber ?? 0) + 1;
   await tx.insert(documentVersion).values({

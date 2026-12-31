@@ -27,7 +27,7 @@ export async function listMembersForOwner(userId: string, workspaceId: string) {
     )
     .innerJoin(user, eq(workspaceMember.userId, user.id))
     .where(eq(workspaceMember.workspaceId, workspaceId))
-    .orderBy(asc(workspaceMember.role), asc(user.name), asc(workspaceMember.id));
+    .orderBy(asc(workspaceMember.role), asc(workspaceMember.id));
   return members.length ? members : null;
 }
 

@@ -1,3 +1,4 @@
+import { protectedText } from "./encryption";
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
@@ -20,10 +21,13 @@ import {
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   authUserId: text("auth_user_id").unique(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
+  name: protectedText("user", "name").notNull(),
+  email: protectedText("user", "email").notNull().unique(),
+  emailLookup: text("email_lookup").generatedAlwaysAs(
+    sql`case when left("email", 4) = 'ed1:' then split_part("email", ':', 2) end`,
+  ).unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
+  image: protectedText("user", "image"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -33,11 +37,11 @@ export const session = pgTable(
   {
     id: text("id").primaryKey(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    token: text("token").notNull().unique(),
+    token: protectedText("session", "token").notNull().unique(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    ipAddress: text("ip_address"),
-    userAgent: text("user_agent"),
+    ipAddress: protectedText("session", "ip_address"),
+    userAgent: protectedText("session", "user_agent"),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -55,13 +59,13 @@ export const account = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    accessToken: text("access_token"),
-    refreshToken: text("refresh_token"),
-    idToken: text("id_token"),
+    accessToken: protectedText("account", "access_token"),
+    refreshToken: protectedText("account", "refresh_token"),
+    idToken: protectedText("account", "id_token"),
     accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
     refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
     scope: text("scope"),
-    password: text("password"),
+    password: protectedText("account", "password"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -75,8 +79,8 @@ export const verification = pgTable(
   "verification",
   {
     id: text("id").primaryKey(),
-    identifier: text("identifier").notNull(),
-    value: text("value").notNull(),
+    identifier: protectedText("verification", "identifier").notNull(),
+    value: protectedText("verification", "value").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -94,8 +98,11 @@ export const workspace = pgTable(
   "workspace",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    name: text("name").notNull(),
-    slug: text("slug").notNull(),
+    name: protectedText("workspace", "name").notNull(),
+    slug: protectedText("workspace", "slug").notNull(),
+    slugLookup: text("slug_lookup").generatedAlwaysAs(
+      sql`case when left("slug", 4) = 'ed1:' then split_part("slug", ':', 2) end`,
+    ).unique(),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -136,7 +143,10 @@ export const workspaceInvite = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
-    token: text("token").notNull().unique(),
+    token: protectedText("workspace_invite", "token").notNull().unique(),
+    tokenLookup: text("token_lookup").generatedAlwaysAs(
+      sql`case when left("token", 4) = 'ed1:' then split_part("token", ':', 2) end`,
+    ).unique(),
     role: workspaceRole("role").notNull().default("member"),
     createdBy: text("created_by")
       .notNull()
@@ -154,7 +164,7 @@ export const folder = pgTable(
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
     parentFolderId: uuid("parent_folder_id"),
-    name: text("name").notNull(),
+    name: protectedText("folder", "name").notNull(),
     position: integer("position").notNull().default(0),
     createdBy: text("created_by")
       .notNull()
@@ -173,11 +183,11 @@ export const document = pgTable(
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
     folderId: uuid("folder_id").references(() => folder.id, { onDelete: "set null" }),
-    title: text("title").notNull().default("Untitled"),
+    title: protectedText("document", "title").notNull().$defaultFn(() => "Untitled"),
     /** Canonical, portable Markdown. Source of truth at rest. */
-    contentMd: text("content_md").notNull().default(""),
+    contentMd: protectedText("document", "content_md").notNull().$defaultFn(() => ""),
     /** Base64-encoded Yjs update for fast collaboration resume. Optimization only. */
-    ydocState: text("ydoc_state"),
+    ydocState: protectedText("document", "ydoc_state"),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -203,8 +213,8 @@ export const documentVersion = pgTable(
       .notNull()
       .references(() => document.id, { onDelete: "cascade" }),
     versionNumber: integer("version_number").notNull(),
-    title: text("title").notNull(),
-    contentMd: text("content_md").notNull(),
+    title: protectedText("document_version", "title").notNull(),
+    contentMd: protectedText("document_version", "content_md").notNull(),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -223,9 +233,9 @@ export const commentThread = pgTable(
     documentId: uuid("document_id")
       .notNull()
       .references(() => document.id, { onDelete: "cascade" }),
-    quote: text("quote").notNull(),
-    start: text("start_position"),
-    end: text("end_position"),
+    quote: protectedText("comment_thread", "quote").notNull(),
+    start: protectedText("comment_thread", "start_position"),
+    end: protectedText("comment_thread", "end_position"),
     resolved: boolean("resolved").notNull().default(false),
     createdBy: text("created_by")
       .notNull()
@@ -245,7 +255,7 @@ export const commentMessage = pgTable(
     threadId: uuid("thread_id")
       .notNull()
       .references(() => commentThread.id, { onDelete: "cascade" }),
-    body: text("body").notNull(),
+    body: protectedText("comment_message", "body").notNull(),
     /** One explicit in-app mention per message, delivered atomically. */
     mentionedUserId: text("mentioned_user_id").references(() => user.id, { onDelete: "set null" }),
     mentionReadAt: timestamp("mention_read_at", { withTimezone: true }),
