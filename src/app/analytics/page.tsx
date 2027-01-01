@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +18,10 @@ export default function AnalyticsPreferencePage() {
   const disabled = preference === "disabled";
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col items-start gap-5 px-6 py-16">
-      <Link href="/" className="font-heading text-xl">
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Refresh robots metadata and re-read the saved analytics preference on return. */}
+      <a href="/" className="font-heading text-xl">
         Editora
-      </Link>
+      </a>
       <h1 className="font-heading text-3xl">Homepage analytics</h1>
       <p>
         We count homepage visits and how often people try editing the demo. We
@@ -60,9 +60,10 @@ export default function AnalyticsPreferencePage() {
           Couldn’t save this preference. Check your browser storage settings.
         </p>
       )}
-      <Link className="text-sm underline underline-offset-4" href="/">
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Refresh robots metadata and re-read the saved analytics preference on return. */}
+      <a className="text-sm underline underline-offset-4" href="/">
         Back to Editora
-      </Link>
+      </a>
     </main>
   );
 }

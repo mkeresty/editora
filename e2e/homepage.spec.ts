@@ -176,10 +176,10 @@ test("analytics opt-out persists locally across tabs and can be reset", async ({
 }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Analytics settings" }).click();
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
-    "content",
-    "noindex, nofollow",
-  );
+  await expect(page).toHaveURL(/\/analytics$/);
+  const robots = page.locator('meta[name="robots"]');
+  await expect(robots).toHaveCount(1);
+  await expect(robots).toHaveAttribute("content", "noindex, nofollow");
   await page.getByRole("button", { name: "Turn off analytics" }).click();
   await page.reload();
   await expect(
@@ -192,6 +192,10 @@ test("analytics opt-out persists locally across tabs and can be reset", async ({
     page.getByRole("button", { name: "Turn off analytics" }),
   ).toBeVisible();
   await other.close();
+  await page.getByRole("link", { name: "Back to Editora" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(robots).toHaveCount(1);
+  await expect(robots).toHaveAttribute("content", "index, follow");
 });
 
 test("privacy settings report blocked storage without claiming the preference was saved", async ({

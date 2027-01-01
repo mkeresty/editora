@@ -180,9 +180,11 @@ export default async function LandingPage() {
             MIT License
           </a>
           {" · "}
-          <Link href="/analytics" className="hover:underline">
+          {/* Leave the public document and its analytics script behind.
+              Soft navigation retains the homepage's index directive. */}
+          <a href="/analytics" className="hover:underline">
             Analytics settings
-          </Link>
+          </a>
         </span>
         <a href="mailto:hello@editora.sh" className="hover:underline">
           hello@editora.sh
