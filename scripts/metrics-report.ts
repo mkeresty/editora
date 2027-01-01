@@ -20,13 +20,17 @@ export function metricsReport(
     email.toLowerCase(),
   );
   const ids = csv(env.METRICS_EXCLUDE_IDS);
+  // The deployed driver disables prepared statements, so it cannot infer
+  // array OIDs. Bind CSV as a scalar and split it in PostgreSQL.
+  const list = (values: string[]) =>
+    conn`string_to_array(${values.join(",")}, ',')`;
   const accounts = managed
     ? conn`select id::text as id, "createdAt" as created_at,
-        lower(email) = any(${conn.array(emails)}::text[]) as excluded
+        lower(email) = any(${list(emails)}) as excluded
         from neon_auth."user"`
-    : conn`select id, created_at, coalesce(email_lookup = any(${conn.array(
+    : conn`select id, created_at, coalesce(email_lookup = any(${list(
         emails.map((email) => lookupDigest("user.email", email)),
-      )}::text[]), false) as excluded from "user"`;
+      )}), false) as excluded from "user"`;
   const profileIdentity = managed ? conn`u.auth_user_id` : conn`u.id`;
   return conn`
     with dates as (
@@ -35,10 +39,10 @@ export function metricsReport(
     ), accounts as (${accounts}), ignored as (
       select u.id from "user" u
       left join accounts a on a.id = ${profileIdentity}
-      where a.excluded or u.id = any(${conn.array(ids)}::text[])
-        or u.auth_user_id = any(${conn.array(ids)}::text[])
+      where a.excluded or u.id = any(${list(ids)})
+        or u.auth_user_id = any(${list(ids)})
     ), milestones as (
-      select case when a.excluded or a.id = any(${conn.array(ids)}::text[]) or u.id in (select id from ignored)
+      select case when a.excluded or a.id = any(${list(ids)}) or u.id in (select id from ignored)
         then 'excluded_signup' else 'signup' end as kind, a.created_at as at
       from accounts a left join "user" u on a.id = ${profileIdentity}
       union all

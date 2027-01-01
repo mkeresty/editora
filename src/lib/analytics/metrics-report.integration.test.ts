@@ -13,7 +13,7 @@ it.skipIf(!url)(
       throw Error("Metrics tests require loopback PostgreSQL");
     vi.stubEnv("CONTENT_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
     // Temp tables keep this aggregate assertion independent of parallel workers.
-    const sql = postgres(url!, { max: 1 });
+    const sql = postgres(url!, { max: 1, prepare: false });
     try {
       await sql`create temp table "user" (id text primary key, auth_user_id text, email_lookup text, created_at timestamptz default now())`;
       await sql`create temp table document (created_by text, created_at timestamptz default now())`;
