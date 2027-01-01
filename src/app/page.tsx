@@ -179,6 +179,10 @@ export default async function LandingPage() {
           >
             MIT License
           </a>
+          {" · "}
+          <Link href="/analytics" className="hover:underline">
+            Analytics settings
+          </Link>
         </span>
         <a href="mailto:hello@editora.sh" className="hover:underline">
           hello@editora.sh

@@ -1,8 +1,13 @@
 import { inject, pageview } from "@vercel/analytics";
 
+import { analyticsPreference } from "./preference";
+
 function canMeasure() {
   return (
     process.env.NEXT_PUBLIC_VERCEL_ENV === "production" &&
+    location.origin === "https://editora.sh" &&
+    !navigator.webdriver &&
+    analyticsPreference() === "default" &&
     location.pathname === "/" &&
     navigator.doNotTrack !== "1" &&
     !("globalPrivacyControl" in navigator && navigator.globalPrivacyControl)

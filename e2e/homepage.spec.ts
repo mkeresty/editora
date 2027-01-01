@@ -169,3 +169,46 @@ test("only the public editor is advertised to search and social crawlers", async
     expect(response.headers()["x-robots-tag"], path).toContain("noindex");
   }
 });
+
+test("analytics opt-out persists locally across tabs and can be reset", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Analytics settings" }).click();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    "noindex, nofollow",
+  );
+  await page.getByRole("button", { name: "Turn off analytics" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Analytics are off" }),
+  ).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/analytics");
+  await other.getByRole("button", { name: "Restore browser defaults" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off analytics" }),
+  ).toBeVisible();
+  await other.close();
+});
+
+test("privacy settings report blocked storage without claiming the preference was saved", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    });
+  });
+  await page.goto("/analytics");
+  await expect(
+    page.getByText(/Analytics are off while this browser blocks storage/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Turn off analytics" }),
+  ).toHaveCount(0);
+});

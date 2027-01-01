@@ -10,6 +10,9 @@ export async function POST(request: Request) {
   // Next can reconstruct request.url with an internal hostname.
   const origin = headers.get("origin");
   if (
+    (process.env.VERCEL_ENV &&
+      (process.env.VERCEL_ENV !== "production" ||
+        origin !== "https://editora.sh")) ||
     !origin ||
     !URL.canParse(origin) ||
     new URL(origin).host !== headers.get("host") ||

@@ -46,3 +46,25 @@ it("only writes the fixed counter and bounds anonymous traffic", async () => {
     vi.useRealTimers();
   }
 });
+
+it("keeps previews and deployment aliases out of production counts", async () => {
+  const calls = conn.mock.calls.length;
+  try {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect((await POST(request())).status).toBe(403);
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(
+      (
+        await POST(
+          request({
+            origin: "https://editora.vercel.app",
+            host: "editora.vercel.app",
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(conn).toHaveBeenCalledTimes(calls);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

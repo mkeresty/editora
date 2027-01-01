@@ -9,6 +9,7 @@ beforeEach(() => {
   vi.stubGlobal("location", new URL("https://editora.sh/?code=private#token"));
   vi.stubGlobal("document", { referrer: "https://news.ycombinator.com/" });
   vi.stubGlobal("navigator", {});
+  vi.stubGlobal("localStorage", { getItem: () => null });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response()));
 });
 
@@ -61,5 +62,42 @@ it("respects privacy preferences and skips previews", () => {
     recordDemoEdit();
   }
   expect(inject).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("suppresses internal visits, automation and deployment aliases", () => {
+  for (const url of [
+    "https://editora.vercel.app/",
+    "https://editora.sh.example.org/",
+  ]) {
+    vi.stubGlobal("location", new URL(url));
+    recordHomepageVisit();
+    recordDemoEdit();
+  }
+  vi.stubGlobal("location", new URL("https://editora.sh/"));
+  vi.stubGlobal("navigator", { webdriver: true });
+  recordHomepageVisit();
+  recordDemoEdit();
+  vi.stubGlobal("navigator", {});
+  for (const getItem of [
+    () => "1",
+    () => {
+      throw Error("blocked");
+    },
+  ]) {
+    vi.stubGlobal("localStorage", { getItem });
+    recordHomepageVisit();
+    recordDemoEdit();
+  }
+  expect(inject).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("rechecks a later opt-out before sending a queued event", () => {
+  recordHomepageVisit();
+  const opts = vi.mocked(inject).mock.calls[0][0]!;
+  vi.stubGlobal("localStorage", { getItem: () => "1" });
+  expect(opts.beforeSend!({ type: "pageview", url: location.href })).toBeNull();
+  recordDemoEdit();
   expect(fetch).not.toHaveBeenCalled();
 });
