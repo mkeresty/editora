@@ -1,4 +1,4 @@
-import { referenceProblem } from "./references";
+import { markdownProblem, type LineChange } from "./references";
 import { diffArrays } from "diff";
 
 import { MAX_MARKDOWN_BYTES } from "@/features/documents/markdown-file";
@@ -55,6 +55,7 @@ function combine(
   right: string,
   pattern: RegExp,
   deadline: number,
+  changes?: LineChange[],
 ): string | null {
   const base = tokenize(ancestor, pattern);
   const local = tokenize(left, pattern);
@@ -63,6 +64,7 @@ function combine(
   const a = edits(base, local, deadline);
   const b = edits(base, remote, deadline);
   if (!a || !b) return null;
+  const leftEdits = changes && new Set(a);
   const all = [...a, ...b].sort((x, y) => x.start - y.start || x.end - y.end);
   const out: string[] = [];
   let cursor = 0;
@@ -89,7 +91,8 @@ function combine(
     }
     out.push(base.slice(cursor, start).join(""));
     let value = replacement.join("");
-    if (next && (next.start < end || next.start === start)) {
+    const shared = !!next && (next.start < end || next.start === start);
+    if (shared) {
       if (start !== next.start || end !== next.end) return null;
       const other = next.replacement.join("");
       if (value !== other) {
@@ -116,6 +119,17 @@ function combine(
       following.start === following.end
     )
       return null;
+    // Preserve authorship from the original alignment. A second diff against
+    // the merged document can misidentify repeated lines or duplicate headings.
+    if (changes && leftEdits) {
+      changes.push({
+        start,
+        end,
+        count: replacement.length,
+        local: shared || leftEdits.has(edit),
+        remote: shared || !leftEdits.has(edit),
+      });
+    }
     out.push(value);
     cursor = end;
   }
@@ -124,23 +138,29 @@ function combine(
 }
 
 /** Return null to leave both sides untouched for a person to review. */
-function mergeText(base: string, local: string, remote: string): string | null {
+function mergeText(
+  base: string,
+  local: string,
+  remote: string,
+  changes: LineChange[],
+): string | null {
   if (
     [base, local, remote].some((s) => Buffer.byteLength(s) > MAX_MARKDOWN_BYTES)
   )
     return null;
   if (local === remote || remote === base) return local;
   if (local === base) return remote;
-  const result = combine(base, local, remote, lines, Date.now() + 100);
+  const result = combine(base, local, remote, lines, Date.now() + 100, changes);
   return result !== null && Buffer.byteLength(result) <= MAX_MARKDOWN_BYTES
     ? result
     : null;
 }
 
 export function mergeMarkdown(base: string, local: string, remote: string) {
-  const result = mergeText(base, local, remote);
+  const changes: LineChange[] = [];
+  const result = mergeText(base, local, remote, changes);
   if (result === null || local === remote || local === base || remote === base)
     return { result };
-  const problem = referenceProblem(base, local, remote, result);
+  const problem = markdownProblem(base, local, remote, result, changes);
   return problem ? { result: null, problem } : { result };
 }

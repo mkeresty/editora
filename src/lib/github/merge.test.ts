@@ -162,3 +162,149 @@ describe("Markdown reference safety", () => {
     ).toBe("First[^3]\n\nSecond[^3]\n\n[^3]: source");
   });
 });
+
+describe("Markdown structure safety", () => {
+  it("prevents a comment from hiding the other author's edit", () => {
+    const base = "Intro\n\nStatus\n\nEnd";
+    expect(
+      plan(base, "<!--\n\nStatus\n\n-->", base.replace("Status", "Ready")),
+    ).toMatchObject({
+      result: null,
+      problem: expect.stringContaining("HTML comment"),
+    });
+  });
+  it("asks for review if the parser budget runs out", () => {
+    const base = "~~~\nx\n~~~\n" + "a".repeat(131072) + "\nEnd";
+    expect(
+      plan(base, base.replace("x", "y"), base.replace("End", "Done")),
+    ).toMatchObject({
+      result: null,
+      problem: expect.stringContaining("too complex"),
+    });
+  });
+  it.each([
+    [
+      "an unfinished fence absorbs new prose",
+      "Intro\n\nStatus",
+      "```js\n\nStatus",
+      "Intro\n\nApproved",
+    ],
+    [
+      "a closed fence wraps the other writer's edit",
+      "Intro\nStatus\nEnd",
+      "~~~\nStatus\n~~~",
+      "Intro\nApproved\nEnd",
+    ],
+    [
+      "removing a fence exposes new code as prose",
+      "```\nexample\n```",
+      "Start\nexample\nEnd",
+      "```\nnew code\n```",
+    ],
+    [
+      "an edited closing fence swallows an insertion",
+      "~~~js\nx\n~~~\nEnd\n",
+      "~~~js\nx\n~~\nEnd\n",
+      "~~~js\nx\n~~~\nEnd\nnew\n",
+    ],
+  ])("pauses when %s", (_, base, a, b) => {
+    for (const [left, right] of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(plan(base, left, right)).toMatchObject({
+        result: null,
+        problem: expect.stringContaining("code block"),
+      });
+    }
+  });
+
+  it.each([
+    [
+      "a renamed heading",
+      "# Start here\n\nIndex",
+      "# Setup\n\nIndex",
+      "# Start here\n\n[Go](#start-here)",
+      "#start-here",
+    ],
+    [
+      "a duplicate that captures the link",
+      "Intro\n\n# Notes\n\nIndex",
+      "# Notes\n\n# Notes\n\nIndex",
+      "Intro\n\n# Notes\n\n[Go](#notes)",
+      "#notes",
+    ],
+    [
+      "a duplicate that renumbers an anchor",
+      "Intro\n\n# Notes\nA\n# Notes\nB\nIndex",
+      "# Notes\n\n# Notes\nA\n# Notes\nB\nIndex",
+      "Intro\n\n# Notes\nA\n# Notes\nB\n[Go](#notes-1)",
+      "#notes-1",
+    ],
+    [
+      "a reference-style fragment",
+      "Setup\n===\n\nIndex",
+      "Install\n===\n\nIndex",
+      "Setup\n===\n\n[Go][ref]\n\n[ref]: #setup",
+      "#setup",
+    ],
+    [
+      "a formatted Unicode heading",
+      "# **Café**\n\nIndex",
+      "# Coffee\n\nIndex",
+      "# **Café**\n\n[Go](#caf%C3%A9)",
+      "#café",
+    ],
+  ])("preserves both copies for %s", (_, base, a, b, label) => {
+    for (const [left, right] of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(plan(base, left, right)).toMatchObject({
+        result: null,
+        problem: expect.stringContaining(label),
+      });
+    }
+  });
+
+  it.each([
+    [
+      "ordinary edits inside code",
+      "~~~\na\nb\n~~~",
+      "~~~\nA\nb\n~~~",
+      "~~~\na\nB\n~~~",
+      "~~~\nA\nB\n~~~",
+    ],
+    [
+      "a separate completed example",
+      "Intro\n\nStatus",
+      "~~~\nIntro\n~~~\n\nStatus",
+      "Intro\n\nDone",
+      "~~~\nIntro\n~~~\n\nDone",
+    ],
+    [
+      "an unchanged destination shifting down",
+      "Intro\n\n# Start\n\nIndex",
+      "A\nB\n\n# Start\n\nIndex",
+      "Intro\n\n# Start\n\n[Go](#start)",
+      "A\nB\n\n# Start\n\n[Go](#start)",
+    ],
+    [
+      "a link inside code",
+      "# Start\n~~~\nIndex\n~~~",
+      "# Setup\n~~~\nIndex\n~~~",
+      "# Start\n~~~\n[Go](#start)\n~~~",
+      "# Setup\n~~~\n[Go](#start)\n~~~",
+    ],
+    [
+      "a link to a different file",
+      "# Start\n\nIndex",
+      "# Setup\n\nIndex",
+      "# Start\n\n[Go](a.md#start)",
+      "# Setup\n\n[Go](a.md#start)",
+    ],
+  ])("merges %s", (_, base, a, b, result) => {
+    expect(mergeMarkdown(base, a, b)).toBe(result);
+    expect(mergeMarkdown(base, b, a)).toBe(result);
+  });
+});
