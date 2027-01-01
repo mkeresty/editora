@@ -1,3 +1,4 @@
+import { saveAlerts } from "./save-alerts";
 import { refreshGithubRooms } from "./github-refresh";
 import { copyeditLeases } from "./copyedit";
 import { Server, type Connection, type Document } from "@hocuspocus/server";
@@ -46,10 +47,12 @@ export function createRoomServer(options: {
   debounce?: number;
   retryMs?: number;
   stopOnSignals?: boolean;
+  saveAlertUrl?: string;
 }) {
   const { appUrl, secret } = options;
   if (!secret || !appUrl)
     throw new Error("APP_URL and COLLAB_API_SECRET are required");
+  const alerts = saveAlerts(options.saveAlertUrl);
   const tasks = copyeditLeases(secret);
   const rooms = new WeakMap<Document, Room>();
   let lastProbe: { until: number; result: Promise<boolean> } | undefined;
@@ -57,7 +60,7 @@ export function createRoomServer(options: {
   // Keep cardinality independent of the number of rooms and retries. Never
   // include upstream messages, credentials, content, identity or room IDs.
   const nextReport = new Map<string, number>();
-  function reportFailure(error: unknown) {
+  function reportFailure(error: unknown, name: string) {
     const status = error instanceof StorageError ? error.status : 0;
     const reason =
       status === 401 || status === 403
@@ -65,6 +68,7 @@ export function createRoomServer(options: {
         : status === 404 || status === 409
           ? "missing-or-stale"
           : "unavailable";
+    if (reason === "unavailable") alerts?.failed(name);
     const now = performance.now();
     if ((nextReport.get(reason) ?? 0) > now) return;
     nextReport.set(reason, now + 60_000);
@@ -136,6 +140,7 @@ export function createRoomServer(options: {
       actorId,
       beforeMergeMd: write.beforeMergeMd,
     });
+    alerts?.saved(documentId);
     return result.revision as string;
   }
 
@@ -258,7 +263,7 @@ export function createRoomServer(options: {
             actorId: null,
           });
         } catch (error) {
-          reportFailure(error);
+          reportFailure(error, documentName);
           throw new Error("Room initialization failed");
         }
       }
@@ -356,7 +361,7 @@ export function createRoomServer(options: {
           document.broadcastStateless(saved(room.durable));
         }
       } catch (error) {
-        reportFailure(error);
+        reportFailure(error, documentName);
         document.broadcastStateless(JSON.stringify({ type: "save-error" }));
         if (
           error instanceof StorageError &&

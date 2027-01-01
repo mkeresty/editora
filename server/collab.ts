@@ -5,6 +5,7 @@ import { createRoomServer } from "./rooms";
 const settings = collaborationSettings(process.env);
 const server = createRoomServer({
   ...settings,
+  saveAlertUrl: process.env.ROOM_SAVE_ALERT_URL,
   port: Number(process.env.PORT ?? 1999),
 });
 

@@ -4,6 +4,14 @@
 
 This tracker covers the public beta of [Editora](https://editora.sh). The GitHub repository is [mkeresty/editora](https://github.com/mkeresty/editora). The baseline audit and dated pilot notes below describe earlier releases.
 
+### 2027-01-01 · Beta checks
+
+- **OPS-2** — Restored production in Neon to a separate branch at 01:43 ET. Read-only validation matched 22 documents, 20 room snapshots, 33 versions, 28 memberships and a checksum of document IDs, encrypted titles, bodies and Yjs snapshots. Removed the temporary branch after verification. No production rollback or cutover. The [restart rehearsal](ROOM-STAGING.md) passed with 48 clients, two abrupt terminations and 3,400 edits per run. The integrated build recovered from a save-only 503 in 5.085 seconds. Alert and recovery messages reached a local receiver. Hosted operator receipt remains open.
+- **Search** — Verified the URL-prefix property in Google Search Console. The homepage is indexed and the submitted sitemap reported Success. Keep the Google verification file deployed.
+- **Analytics** — [Internal browser and report filters](ANALYTICS.md) deployed. Chromium and Firefox passed the homepage suite. The QA Chrome profile opted out and the setting survived reload. The filtered production report excludes two internal December 31 identities. Historical anonymous visits cannot be separated.
+- **Markdown** — Check whether edits change code fence or HTML comment context, or redirect same-document heading links. In production a GitHub link to the old heading paused the path and named the broken anchor. Correcting the fragment in review updated the open note. Cross-file references and custom HTML anchors are outside this check.
+- **GH-P4** — Requires a second GitHub owner and permission for that owner's isolated repository. A repeat installation under the existing account cannot demonstrate independent access.
+
 ### 2026-12-31 · P0 Markdown reference collisions
 
 Depends on concurrent GitHub edit review. Pause automatic merges when separate edits introduce the same new footnote ID or duplicate reference definitions. Show the label during review and preserve both versions across worker retries. The database regression and two-user Chromium journey passed, including rich editor bracket escaping. Existing shared citations and code examples remain mergeable.
@@ -61,7 +69,7 @@ The remaining gates are listed below. Historical audit and initial verification 
 
 | Remaining work | Current boundary | Evidence needed to close |
 | --- | --- | --- |
-| OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify operational alert delivery, rehearse a managed restore in isolation and test restart under staging load. |
+| OPS-2 | Both social callbacks, multiplayer, TLS, a logical backup restore and isolated process recovery passed. Retention is six hours. | Verify outage and recovery delivery to the operator. Managed restore and production-build staging load passed on January 1. Hosted capacity remains unmeasured. |
 | GH-P4 | Public installation links and owner isolation passed. | Confirm installation and sync with a second GitHub account on its own test repository. |
 
 
