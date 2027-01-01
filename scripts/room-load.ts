@@ -2,13 +2,17 @@
  * Bounded, loopback-only crash drill. Run with Node 22+ from the repo root:
  * LOAD_PG_PORT=55442 node --import tsx scripts/room-load.ts
  * Requires a disposable local Postgres cluster accepting postgres connections.
- * The child receives a room capability secret but never the database or key.
+ * LOAD_STAGING=1 uses a production build. LOAD_SAVE_FAULT=1 additionally
+ * returns one 503 on a save after seeding. Only the storage service receives
+ * database access and the key. Room processes have only the capability secret.
  */
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import postgres from "postgres";
@@ -19,6 +23,8 @@ import { PendingEdits } from "../src/features/collaboration/pending-edits";
 import { captureRoom } from "../src/lib/collaboration/room";
 import { createCollabTicket } from "../src/lib/collaboration/ticket";
 
+const stage = process.env.LOAD_STAGING === "1";
+const inject = process.env.LOAD_SAVE_FAULT === "1";
 const rooms = 4;
 const writers = 10;
 const viewers = 2;
@@ -31,8 +37,57 @@ async function child() {
     appUrl: process.env.APP_URL!,
     port: 0,
   });
-  await server.listen();
+  // Pass the previous ephemeral port to listen, retaining the loopback
+  // address selected by createRoomServer. Existing clients retry this URL.
+  await server.listen(Number(process.env.LOAD_REBIND_PORT) || undefined);
   process.send!(server.webSocketURL);
+  if (process.env.LOAD_STAGING === "1") {
+    const loop = monitorEventLoopDelay({ resolution: 10 });
+    loop.enable();
+    setInterval(() => {
+      const cpu = process.cpuUsage();
+      process.send?.({
+        cpuMs: (cpu.user + cpu.system) / 1000,
+        rssMiB: process.memoryUsage.rss() / 2 ** 20,
+        lagMs: loop.max / 1e6,
+      });
+    }, 200).unref();
+  }
+}
+
+const callbacks: { status: number; ms: number }[] = [];
+
+async function productionStorage(secret: string) {
+  const server = fork("scripts/room-stage.ts", [], {
+    env: {
+      PATH: process.env.PATH,
+      NODE_ENV: "production",
+      DATABASE_URL: process.env.DATABASE_URL,
+      CONTENT_ENCRYPTION_KEY: process.env.CONTENT_ENCRYPTION_KEY,
+      COLLAB_API_SECRET: secret,
+      NEXT_TELEMETRY_DISABLED: "1",
+      LOAD_FAIL_SAVE_NUMBER: inject ? String(rooms + 1) : "",
+    },
+  });
+  async function close() {
+    if (server.exitCode !== null || server.signalCode !== null) return;
+    const done = once(server, "exit");
+    server.kill("SIGKILL");
+    await done;
+  }
+  try {
+    const [appUrl] = await once(server, "message", {
+      signal: AbortSignal.timeout(15000),
+    });
+    assert.match(appUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+    server.on("message", (result: (typeof callbacks)[number]) =>
+      callbacks.push(result),
+    );
+    return { appUrl, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 // Use the actual storage handlers without having to build or expose a Next app.
@@ -71,7 +126,13 @@ async function storage(secret: string) {
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address !== "string");
-  return { server, appUrl: "http://127.0.0.1:" + address.port };
+  return {
+    appUrl: "http://127.0.0.1:" + address.port,
+    close() {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
 }
 
 async function wait(label: string, ready: () => boolean) {
@@ -102,12 +163,27 @@ function client(canWrite: boolean, uid = randomUUID()) {
 async function drill(secret: string) {
   const { db, conn, schema } = await import("../src/db");
   const workspaceId = randomUUID();
+  const initial = (i: number) => [
+    "room" + i,
+    ...range(stage ? 128 : 0).map(
+      (n) =>
+        "Room " +
+        i +
+        " section " +
+        n +
+        ". " +
+        "An example paragraph for the collaborative editing drill. "
+          .repeat(4)
+          .trim(),
+    ),
+  ];
   const groups = range(rooms).map((i) => ({
     id: randomUUID(),
     prefix: "room" + i,
-    expected: ["room" + i],
+    expected: initial(i),
     peers: range(writers + viewers).map((n) => client(n < writers)),
   }));
+  const seedLength = groups[0].expected.length;
   const all = groups.flatMap((g) => g.peers);
   const owner = all[0].uid;
   await db.insert(schema.user).values(
@@ -136,38 +212,82 @@ async function drill(secret: string) {
     })),
   );
   await db.insert(schema.document).values(
-    groups.map(({ id, prefix }) => ({
+    groups.map(({ id, prefix, expected }) => ({
       workspaceId,
       id,
       title: prefix,
-      contentMd: prefix,
+      contentMd: expected.join("\n\n"),
       createdBy: owner,
       updatedBy: owner,
     })),
   );
-  const { server, appUrl } = await storage(secret);
+  const { close, appUrl } = await (stage
+    ? productionStorage(secret)
+    : storage(secret));
+  let livePort = "";
+  let unexpectedDisconnects = 0;
+  let stopping = false;
+  let peakRssMiB = 0;
+  let maxLoopDelayMs = 0;
+  const cpuByProcess: number[] = [];
   let room: ChildProcess | undefined;
+  const failedWriters = new Set<string>();
   let saveErrors = 0;
+  let unavailableLogs = 0;
+  let injectedAt = 0;
   async function start() {
     room = fork(process.argv[1], [], {
+      stdio: ["ignore", "inherit", "pipe", "ipc"],
       env: {
         PATH: process.env.PATH,
         NODE_ENV: "test",
         COLLAB_API_SECRET: secret,
         APP_URL: appUrl,
+        LOAD_REBIND_PORT: livePort,
+        LOAD_STAGING: stage ? "1" : "0",
       },
+    });
+    createInterface({ input: room.stderr! }).on("line", (line) => {
+      if (line === '{"event":"room_save_failed","reason":"unavailable"}')
+        unavailableLogs++;
+      console.error(line);
     });
     const [url] = await once(room, "message", {
       signal: AbortSignal.timeout(10_000),
     });
     assert.match(url, /^ws:\/\/127\.0\.0\.1:\d+$/);
+    if (stage) {
+      const i = cpuByProcess.push(0) - 1;
+      room.on(
+        "message",
+        ({
+          cpuMs,
+          rssMiB,
+          lagMs,
+        }: {
+          cpuMs: number;
+          rssMiB: number;
+          lagMs: number;
+        }) => {
+          cpuByProcess[i] = Math.round(cpuMs);
+          peakRssMiB = Math.max(peakRssMiB, Math.ceil(rssMiB));
+          maxLoopDelayMs = Math.max(maxLoopDelayMs, Math.ceil(lagMs));
+        },
+      );
+      livePort = new URL(url).port;
+    }
     const response = await fetch(url.replace(/^ws:/, "http:") + "/healthz", {
       signal: AbortSignal.timeout(7000),
     });
     assert.equal(response.status, 200);
+    stopping = false;
     for (const g of groups)
       for (const p of g.peers) {
+        if (p.provider) continue;
         p.provider = new HocuspocusProvider({
+          onDisconnect: () => {
+            if (!stopping) unexpectedDisconnects++;
+          },
           name: g.id,
           url,
           document: p.doc,
@@ -180,7 +300,10 @@ async function drill(secret: string) {
               canWrite: p.canWrite,
             }),
           onStateless: ({ payload }) => {
-            if (p.pending.acknowledge(payload) === "error") saveErrors++;
+            if (p.pending.acknowledge(payload) === "error") {
+              saveErrors++;
+              failedWriters.add(p.uid);
+            }
           },
         });
         p.provider.setAwarenessField("user", { id: p.uid, name: p.uid });
@@ -209,11 +332,18 @@ async function drill(secret: string) {
     }
   }
 
-  async function crash() {
+  async function crash(retainTransport = false) {
+    stopping = true;
     if (room && room.exitCode === null && room.signalCode === null) {
       const exit = once(room, "exit");
       room.kill("SIGKILL");
       await exit;
+    }
+    if (retainTransport) {
+      await wait("all disconnected", () =>
+        all.every((p) => !p.provider?.isSynced),
+      );
+      return;
     }
     for (const p of all) {
       p.provider?.destroy();
@@ -248,7 +378,8 @@ async function drill(secret: string) {
         ),
       ),
     );
-    assert.equal(saveErrors, 0);
+    assert.equal(saveErrors, inject ? writers : 0);
+    assert.equal(unavailableLogs, inject ? 1 : 0);
     const rows = await db.select().from(schema.document);
     assert.equal(rows.length, rooms);
     for (const g of groups) {
@@ -278,10 +409,38 @@ async function drill(secret: string) {
   try {
     await start();
     mark("cold start and sync");
-    await burst(0, 10);
-    await verify();
+    const waves = stage ? 4 : 1;
+    for (const i of range(waves)) {
+      await burst(i * 10, 10);
+      if (inject && i === 0) {
+        await wait(
+          "failed save signal",
+          () => unavailableLogs === 1 && saveErrors === writers,
+        );
+        injectedAt = performance.now();
+        assert.equal(failedWriters.size, writers);
+        assert(
+          all
+            .filter((p) => failedWriters.has(p.uid))
+            .every((p) => p.pending.dirty),
+          "A failed save cleared pending edits",
+        );
+        const health = await fetch(appUrl + "/api/collab/health", {
+          headers: { "x-collab-secret": secret },
+          signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(health.status, 200);
+      }
+      await verify();
+      if (inject && i === 0)
+        console.log(
+          "Save failure signal to verified durable recovery",
+          Math.round(performance.now() - injectedAt),
+          "ms",
+        );
+    }
     mark("initial edits and durable convergence");
-    await burst(10, 1);
+    await burst(10 * waves, 1);
     // Verify the crash window is real. Every viewer saw the edits but the
     // debounced persistence operation has not acknowledged any of them yet.
     await wait("crash-window edits on every viewer", () =>
@@ -294,14 +453,16 @@ async function drill(secret: string) {
       ),
     );
     assert(all.filter((p) => p.canWrite).every((p) => p.pending.dirty));
-    await crash();
-    await burst(11, 4);
+    await crash(stage);
+    await burst(10 * waves + 1, 4);
     mark("crash and offline edits");
     await start();
     await verify();
     mark("replace process, reconnect and persist");
-    await burst(15, 10);
-    await verify();
+    for (const i of range(waves)) {
+      await burst(10 * waves + 5 + i * 10, 10);
+      await verify();
+    }
     mark("post-restart edits and durable convergence");
     // An awareness flag on the same socket follows the rejected viewer write.
     for (const p of all.filter((p) => !p.canWrite)) {
@@ -330,22 +491,46 @@ async function drill(secret: string) {
     await start();
     await verify();
     mark("viewer probes, second restart and fresh clients");
+    if (stage) {
+      assert.equal(unexpectedDisconnects, 0);
+      const failures = callbacks.filter((c) => c.status !== 200);
+      assert.deepEqual(
+        failures.map((c) => c.status),
+        inject ? [503] : [],
+      );
+      const ms = callbacks
+        .filter((c) => c.status === 200)
+        .map((c) => c.ms)
+        .sort((a, b) => a - b);
+      assert(ms.length >= rooms * (waves * 2 + 2));
+      console.log("Stage", {
+        bytesPerSeed: Buffer.byteLength(initial(0).join("\n\n")),
+        successfulSaves: ms.length,
+        unavailableLogs,
+        saveP95Ms: Math.ceil(ms[Math.ceil(ms.length * 0.95) - 1]),
+        maxSaveMs: Math.ceil(ms[ms.length - 1]),
+        peakRssMiB,
+        maxLoopDelayMs,
+        cpuByProcess,
+        unexpectedDisconnects,
+      });
+    }
     return {
       rooms,
       writers: rooms * writers,
       viewers: rooms * viewers,
-      edits: groups.reduce((n, g) => n + g.expected.length - 1, 0),
+      edits: groups.reduce((n, g) => n + g.expected.length - seedLength, 0),
       saveErrors,
     };
   } finally {
     await crash();
     for (const p of all) p.doc.destroy();
-    server.close();
-    server.closeAllConnections();
+    await close();
   }
 }
 
 async function main() {
+  assert(!inject || stage, "LOAD_SAVE_FAULT=1 requires LOAD_STAGING=1");
   const port = Number(process.env.LOAD_PG_PORT);
   assert(
     Number.isInteger(port) && port > 0 && port < 65536,
